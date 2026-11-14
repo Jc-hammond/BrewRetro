@@ -30,7 +30,8 @@ export default function register({
   }
 
   async function statsCall(req, env, { clock, ctx = makeCtx(), cache = null } = {}) {
-    const deps = { cache, fetch: async () => { throw new Error('unexpected outbound fetch'); } };
+    // random: () => 1 keeps the usage sample (one request in 20) out of these tests' waitUntil lists.
+    const deps = { cache, random: () => 1, fetch: async () => { throw new Error('unexpected outbound fetch'); } };
     if (clock) deps.now = clock.now;
     const res = await W.handle(req, env, ctx, deps);
     const ct = res.headers.get('Content-Type') || '';

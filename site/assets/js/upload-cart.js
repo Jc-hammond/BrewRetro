@@ -2,6 +2,7 @@
 // Each step does one thing to it: the ROM goes in, Print puts a frame on the label, typing
 // writes the label, and sending stamps it. It is a preview only (aria-hidden in the page): the
 // steps themselves carry everything it shows.
+import { clearTint, tintCart } from './cart-tint.js';
 import { tagLabel } from './format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -13,6 +14,9 @@ const byText = $('cart-by');
 const tagsText = $('cart-tags');
 const flag = $('cart-flag');
 const stamp = $('cart-stamp');
+
+// The plastic takes its colour from the printed frame, as it will in the library.
+tintCart(cart, coverImage, '');
 
 const SCREEN_TEXT = { empty: 'Insert game', inserted: 'Press Print' };
 
@@ -60,11 +64,13 @@ export function printCart(url) {
 /** The ROM was replaced: the old label art no longer belongs to it. */
 export function clearCartCover() {
   coverImage.removeAttribute('src');
+  clearTint(cart);
   if (cart.dataset.state === 'printed') setState('inserted');
 }
 
 export function emptyCart() {
   coverImage.removeAttribute('src');
+  clearTint(cart);
   setState('empty');
   stampCart(false);
 }

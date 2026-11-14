@@ -1,5 +1,6 @@
 // A game in the library, drawn as a cartridge: cover as label art, title, creator, and a line of
-// tags and counters under it. index.html holds blank copies of the same markup while it loads.
+// tags and counters under it. The plastic takes its colour from the cover (cart-tint.js). index.html holds blank copies of the same markup while it loads.
+import { tintCart } from './cart-tint.js';
 import { gamePageHref } from './catalog.js';
 import { el, icon, ICONS, verifiedBadge } from './dom.js';
 import { formatCount, tagLabel } from './format.js';
@@ -31,6 +32,7 @@ export function buildCart(game, eager) {
     el('div', { class: 'cart-meta' },
       el('span', { class: 'cart-tags' }, game.tags.map(tagLabel).join(' · ')),
       statsBox));
+  if (game.cover) tintCart(link, cover, game.slug);
   return { li: el('li', {}, link), statsBox };
 }
 

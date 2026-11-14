@@ -408,30 +408,46 @@ kbd {
   -webkit-tap-highlight-color: transparent;
 }
 .cart:focus-visible { outline-offset: 5px; border-radius: 10px; }
+/* A tinted cartridge: cart-tint.js takes --shell from the cover art, and the plastic's darker
+   parts (ridges, the label's recess, the edge it stands on) are mixed from it. */
+.cart[data-tint] {
+  --cart: var(--shell);
+  --cart-ridge: color-mix(in oklab, var(--shell), #000 30%);
+  --cart-edge: color-mix(in oklab, var(--shell), #000 52%);
+}
 .cart-shell {
   display: block;
-  padding: 20px 9px 16px;
-  border-radius: 6px 0 14px 14px;
+  padding: 22px 10px 12px;
+  border-radius: 7px 0 12px 12px;
   /* the cut corner, top right */
-  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 0 100%);
-  /* grip ridges at the top, contact pins at the bottom (--pins lights up on hover) */
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+  /* grip ridges at the top */
   background:
-    repeating-linear-gradient(to bottom, var(--cart-ridge) 0 2px, transparent 2px 5px) 50% 4px / 44% 12px no-repeat,
-    repeating-linear-gradient(to right, var(--pins, var(--pin)) 0 3px, transparent 3px 6px) 50% calc(100% - 4px) / 60% 5px no-repeat,
+    repeating-linear-gradient(to bottom, var(--cart-ridge) 0 2px, transparent 2px 5px) 50% 5px / 46% 12px no-repeat,
     var(--cart);
 }
+/* The insert arrow moulded under the label (--pins lights it on hover). */
+.cart-shell::after {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 9px;
+  margin: 11px auto 0;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  background: var(--pins, var(--cart-ridge));
+}
+/* The label sits in a recess: art edge to edge, the title on the paper under it. */
 .cart-label {
   display: block;
-  padding: 6px 6px 8px;
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--label);
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 7%);
+  box-shadow: 0 0 0 3px var(--cart-ridge);
+  overflow: hidden;
 }
 .cart-art {
   position: relative;
   display: block;
   aspect-ratio: 10 / 9;
-  border-radius: 2px;
   background: var(--screen);
   overflow: hidden;
 }
@@ -449,11 +465,11 @@ kbd {
   -webkit-box-orient: vertical;
   overflow: hidden;
   min-height: 2em;
-  margin: 8px 0 3px;
+  margin: 8px 8px 3px;
   font-size: 1.12rem;
   line-height: 1;
 }
-.cart-foot { display: flex; align-items: center; gap: 6px; min-height: 1.1rem; }
+.cart-foot { display: flex; align-items: center; gap: 6px; min-height: 1.1rem; padding: 0 8px 8px; }
 .cart-by {
   display: block;
   flex: 1;
@@ -503,7 +519,7 @@ kbd {
 .stat svg { width: 10px; height: 10px; fill: currentColor; color: var(--muted); }
 
 @media (hover: hover) {
-  .cart:hover { --pins: var(--accent); transform: translateY(-5px); filter: drop-shadow(0 9px 0 var(--cart-edge)); }
+  .cart:hover { --pins: var(--label); transform: translateY(-5px); filter: drop-shadow(0 9px 0 var(--cart-edge)); }
 }
 .cart:active { transform: translateY(2px); filter: drop-shadow(0 1px 0 var(--cart-edge)); }
 
@@ -1109,7 +1125,7 @@ a.tag:hover { background: var(--sunk); }
    one keep the library's proportions. It is not a link, so it does not lift on hover. */
 .cart-preview { position: relative; container-type: inline-size; }
 @media (hover: hover) {
-  .dock .cart:hover { --pins: var(--pin); transform: none; filter: drop-shadow(0 4px 0 var(--cart-edge)); }
+  .dock .cart:hover { --pins: initial; transform: none; filter: drop-shadow(0 4px 0 var(--cart-edge)); }
 }
 .dock .cart:active { transform: none; filter: drop-shadow(0 4px 0 var(--cart-edge)); }
 .cart-preview .cart-title { font-size: clamp(0.8rem, 9cqi, 1.5rem); }
@@ -1404,8 +1420,8 @@ a.tag:hover { background: var(--sunk); }
   .led-step[aria-current="step"] .led { animation: led-glow 1.6s ease-in-out infinite alternate; }
   .slot:hover::before { transform: translateY(3px); }
   .cart-preview[data-state="empty"] .cart-screen { animation: blink 1.4s steps(2, jump-none) infinite; }
-  /* the ROM goes in: the cart drops onto the bench, its pins light, the title types on */
-  .cart-preview.is-anim-insert { --pins: var(--accent); animation: cart-insert 460ms cubic-bezier(0.3, 1.5, 0.5, 1); }
+  /* the ROM goes in: the cart drops onto the bench, its arrow lights, the title types on */
+  .cart-preview.is-anim-insert { --pins: var(--label); animation: cart-insert 460ms cubic-bezier(0.3, 1.5, 0.5, 1); }
   .cart-title.is-anim-type { animation: type-on 520ms steps(14, end); }
   /* Print: a shutter flash on the handheld, and the frame prints onto the label line by line */
   .capture-device.is-flash::after { animation: shutter 260ms ease-out; }
