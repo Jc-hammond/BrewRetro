@@ -49,7 +49,7 @@
         </ul>
       </nav>
       <div class="admin-tools" id="tools" hidden>
-        <button type="button" class="key-button" id="help-button" aria-haspopup="dialog" aria-keyshortcuts="?" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+        <button type="button" class="key-button" id="help-button" aria-haspopup="dialog" aria-keyshortcuts="?" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button>
         <button type="button" class="btn btn-small" id="sign-out">Sign out</button>
       </div>
     </div>
@@ -65,28 +65,27 @@
           <div class="door-keys"><span class="door-dpad"></span><span class="door-ab"><i></i><i></i></span></div>
         </div>
         <div class="door-panel">
-          <p class="label door-kicker">Brew Retro · owner only</p>
           <h1 id="signin-title">Review desk</h1>
-          <p class="lede">Play new games, publish the good ones, answer reports. Sign in with your admin token.</p>
+          <p class="lede">Play new games, publish the good ones, answer reports.</p>
           <p class="door-note" id="signin-note" hidden></p>
           <form id="signin-form" novalidate>
             <input type="text" name="username" value="Brew Retro admin" autocomplete="username" hidden>
             <div class="field">
               <label for="token">Admin token</label>
               <div class="token-row">
-                <input type="password" id="token" name="password" autocomplete="current-password" required aria-describedby="token-hint signin-error" spellcheck="false" autocapitalize="off">
+                <input type="password" id="token" name="password" autocomplete="current-password" required aria-describedby="signin-error token-hint" spellcheck="false" autocapitalize="off">
                 <button type="button" class="btn token-reveal" id="token-reveal" aria-pressed="false" aria-controls="token">Show</button>
               </div>
               <p class="field-error" id="signin-error"></p>
-              <p class="hint" id="token-hint">You stay signed in on this browser for 7 days. The page never stores the token itself.</p>
+              <p class="hint" id="token-hint">You stay signed in on this browser for 7 days.</p>
             </div>
             <button type="submit" class="btn btn-primary btn-big" id="signin-button">Sign in</button>
           </form>
           <details class="fine-print">
             <summary>Where is the token?</summary>
             <ul>
-              <li>It is the <code>ADMIN_TOKEN</code> secret on the Cloudflare Pages project (keep a copy in your password manager).</li>
-              <li>Changing it there signs every browser out. Running the site locally, it is the token <code>tools/serve.py --help</code> names.</li>
+              <li>It’s the <code>ADMIN_TOKEN</code> secret in Cloudflare. Changing it signs every browser out.</li>
+              <li>Running the site locally, <code>tools/serve.py --help</code> names it.</li>
             </ul>
           </details>
         </div>
@@ -97,8 +96,7 @@
       <noscript>
         <div class="state">
           <p class="state-lcd">No script</p>
-          <h2>JavaScript is off</h2>
-          <p>The review desk runs in your browser. Turn on JavaScript, or use <code>tools/review.py</code>.</p>
+          <p>Turn on JavaScript to use the review desk, or use <code>tools/review.py</code>.</p>
         </div>
       </noscript>
     </div>
@@ -106,10 +104,7 @@
 
   <footer class="site-footer admin-footer">
     <div class="wrap">
-      <div>
-        <p>Only the owner sees this page. <a id="public-link" href="../">Open the public site</a></p>
-        <p class="key-hint">Press <kbd>?</kbd> for keyboard shortcuts.</p>
-      </div>
+      <p><a id="public-link" href="../">Open the public site</a></p>
       <fieldset class="shell-picker" data-shell-picker></fieldset>
     </div>
   </footer>
@@ -129,32 +124,32 @@
   <dialog class="admin-dialog help-dialog" id="help" aria-labelledby="help-title">
     <form method="dialog" class="admin-dialog-inner">
       <h2 id="help-title">Keyboard shortcuts</h2>
-      <p class="box-note">They work anywhere except while you are typing in a field. Approve, Reject and Ban still ask first.</p>
+      <p class="box-note">Not while you’re typing. Approve, reject and ban still ask first.</p>
       <div class="help-cols">
         <section aria-labelledby="help-everywhere">
           <h3 class="box-h" id="help-everywhere">Everywhere</h3>
           <table class="keys">
-            <tr><th scope="row"><kbd>?</kbd></th><td>This list</td></tr>
+            <tr><th scope="row"><kbd>?</kbd></th><td>Shortcuts</td></tr>
             <tr><th scope="row"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></th><td>Home, Queue, Reports, Bans</td></tr>
-            <tr><th scope="row"><kbd>Esc</kbd></th><td>Close a dialog</td></tr>
+            <tr><th scope="row"><kbd>Esc</kbd></th><td>Close a dialog, pause the game</td></tr>
           </table>
         </section>
         <section aria-labelledby="help-desk">
           <h3 class="box-h" id="help-desk">Review desk</h3>
           <table class="keys">
-            <tr><th scope="row"><kbd>J</kbd> <kbd>K</kbd></th><td>Next, previous game</td></tr>
-            <tr><th scope="row"><kbd>P</kbd></th><td>Give the keyboard to the game (<kbd>Esc</kbd> pauses it)</td></tr>
-            <tr><th scope="row"><kbd>U</kbd></th><td>Change the URL name</td></tr>
+            <tr><th scope="row"><kbd>J</kbd> <kbd>K</kbd></th><td>Next, previous</td></tr>
+            <tr><th scope="row"><kbd>P</kbd></th><td>Play with the keyboard</td></tr>
+            <tr><th scope="row"><kbd>U</kbd></th><td>Edit the URL name</td></tr>
             <tr><th scope="row"><kbd>A</kbd></th><td>Approve &amp; publish</td></tr>
             <tr><th scope="row"><kbd>R</kbd></th><td>Reject</td></tr>
-            <tr><th scope="row"><kbd>B</kbd></th><td>Reject &amp; ban the ROM</td></tr>
+            <tr><th scope="row"><kbd>B</kbd></th><td>Reject &amp; ban</td></tr>
           </table>
         </section>
         <section aria-labelledby="help-report">
-          <h3 class="box-h" id="help-report">A report</h3>
+          <h3 class="box-h" id="help-report">Report</h3>
           <table class="keys">
             <tr><th scope="row"><kbd>O</kbd></th><td>Open the live game</td></tr>
-            <tr><th scope="row"><kbd>D</kbd></th><td>Dismiss the report</td></tr>
+            <tr><th scope="row"><kbd>D</kbd></th><td>Dismiss</td></tr>
           </table>
         </section>
       </div>

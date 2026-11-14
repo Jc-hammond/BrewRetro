@@ -2,7 +2,7 @@
 // sheet grouped by who sees it; anything flagged called out on top and marked where it appears;
 // a sticky decision bar. After a decision the desk moves on to the next waiting game by itself.
 import { el } from '../assets/js/dom.js';
-import { colourSupport, formatSize, tagLabel } from '../assets/js/format.js';
+import { colourSupport, formatSizeShort, tagLabel } from '../assets/js/format.js';
 import { coverUrl, request } from './api.js';
 import { cartridge } from './cartridge.js';
 import { decisionBar, urlNameField } from './decide.js';
@@ -10,7 +10,7 @@ import { FIELD_WORDS, fieldRowId, flagMark, flagWord } from './flags.js';
 import { setViewKeys } from './keys.js';
 import { handheld } from './player.js';
 import { loadQueue } from './queue.js';
-import { bar, failureState, formatTime, lcdState, outLink, plural, setStatus, sheetList, showView, startView, timeAgo } from './ui.js';
+import { bar, failureState, lcdState, outLink, plural, setStatus, sheetList, showView, startView, timeAgo } from './ui.js';
 
 const CHECKLIST = [ // as review.py's REVIEW_CHECKLIST
   'Play it: it boots and is a real game.',
@@ -25,11 +25,10 @@ const deskHref = (s) => `#submission/${encodeURIComponent(s.id)}`;
 /** "‹ Previous" / "Next ›": a link, or a disabled-looking span at either end of the queue. */
 function stepLink(target, word, key, rel) {
   const label = el('span', { class: 'step-word' }, word); // only the arrow on phones; still read out
-  const content = rel === 'prev'
-    ? [el('span', { 'aria-hidden': 'true' }, '‹ '), label, el('kbd', { class: 'decide-key', 'aria-hidden': 'true' }, key)]
-    : [label, el('kbd', { class: 'decide-key', 'aria-hidden': 'true' }, key), el('span', { 'aria-hidden': 'true' }, ' ›')];
+  const arrow = el('span', { 'aria-hidden': 'true' }, rel === 'prev' ? '‹' : '›');
+  const content = rel === 'prev' ? [arrow, label] : [label, arrow];
   return target
-    ? el('a', { class: 'btn btn-small', href: deskHref(target), rel, 'aria-keyshortcuts': key }, ...content)
+    ? el('a', { class: 'btn btn-small', href: deskHref(target), rel, 'aria-keyshortcuts': key, title: `${word} (${key})` }, ...content)
     : el('span', { class: 'btn btn-small is-disabled', 'aria-disabled': 'true' }, ...content);
 }
 
@@ -38,19 +37,15 @@ function head(rec, list, index) {
   return el('header', { class: 'desk-head' },
     el('nav', { class: 'desk-top', 'aria-label': 'Queue' },
       el('a', { class: 'crumb', href: '#submissions' }, '← Queue'),
-      el('p', { class: 'desk-pos' }, index >= 0 ? `Game ${index + 1} of ${list.length}` : `${plural(list.length, 'game')} waiting`),
+      el('p', { class: 'desk-pos' }, index >= 0 ? `${index + 1} of ${list.length}` : `${plural(list.length, 'game')} waiting`),
       el('div', { class: 'desk-step' }, stepLink(list[index - 1], 'Previous', 'K', 'prev'), stepLink(list[index + 1], 'Next', 'J', 'next'))),
     el('h1', { class: 'desk-title' }, rec.title || 'Untitled'),
-    el('p', { class: 'desk-byline' }, 'by ', el('strong', {}, creator), ' · ', timeAgo(rec.receivedAt, 'waiting ', ''),
-      ' · sent ', formatTime(rec.receivedAt)));
+    el('p', { class: 'desk-byline' }, 'by ', el('strong', {}, creator), ' · ', timeAgo(rec.receivedAt)));
 }
 
-/** Flags on top in plain words; each one jumps to (and lights up) the field it is about. */
+/** Flags on top in plain words; each one jumps to (and lights up) the field it is about. No flags, no box. */
 function callout(flags) {
-  if (!flags.length) {
-    return el('p', { class: 'callout callout-ok' }, el('span', { class: 'callout-led', 'aria-hidden': 'true' }),
-      el('span', {}, el('strong', {}, 'No flags. '), 'Nothing in the text or links looked unusual; still play it and read it.'));
-  }
+  if (!flags.length) return null;
   const items = flags.map((f) => {
     const jump = el('button', { type: 'button', class: 'callout-jump' },
       el('strong', {}, flagWord(f.type)), ` in the ${FIELD_WORDS[f.field] || f.field}`);
@@ -65,14 +60,13 @@ function callout(flags) {
     return el('li', {}, jump, el('span', { class: 'callout-note' }, f.note));
   });
   return el('section', { class: 'callout callout-warn', 'aria-labelledby': 'callout-h' },
-    el('h2', { id: 'callout-h' }, el('span', { class: 'callout-count', 'aria-hidden': 'true' }, `⚑ ${flags.length}`),
-      flags.length === 1 ? 'One thing to check before you publish' : `${flags.length} things to check before you publish`),
+    el('h2', { id: 'callout-h' }, el('span', { 'aria-hidden': 'true' }, '⚑ '), flags.length === 1 ? 'One thing to check' : `${flags.length} things to check`),
     el('ul', {}, ...items));
 }
 
-function sheet(id, title, note, ...body) {
+function sheet(id, title, ...body) {
   return el('section', { class: `sheet sheet-${id}`, 'aria-labelledby': `sheet-${id}-h` },
-    el('h2', { class: 'box-h', id: `sheet-${id}-h` }, title), note ? el('p', { class: 'box-note' }, note) : null, ...body);
+    el('h2', { class: 'box-h', id: `sheet-${id}-h` }, title), ...body);
 }
 
 function factSheet(rec, flags, slugField) {
@@ -84,11 +78,11 @@ function factSheet(rec, flags, slugField) {
   const email = rec.contactEmail;
   const tags = rec.tags || [];
   return el('div', { class: 'desk-sheets' },
-    sheet('public', 'What players will see', 'All of this is public once it’s published.',
+    sheet('public', 'What players see',
       el('div', { class: 'shelf-preview' },
         cartridge({ title: rec.title, creator: creator.name, cover: coverUrl(rec.id), verified: rec.verifiedOnChromatic === true },
           { cls: 'cart-preview', eager: true }),
-        slugField ? slugField.node : el('p', { class: 'box-note' }, 'Publishing isn’t set up here, so there is no address to choose. See Setup on Home.')),
+        slugField ? slugField.node : el('p', { class: 'box-note' }, 'Publishing is off, so there is no URL name to choose (see Home).')),
       sheetList([
         row('Title', rec.title, 'title'),
         row('Description', text(rec.description), 'description'),
@@ -98,22 +92,21 @@ function factSheet(rec, flags, slugField) {
         row('Source code', rec.sourceUrl ? outLink(rec.sourceUrl) : null, 'sourceUrl'),
         row('License', rec.license, 'license'),
         row('Concept', text(rec.concept), 'concept'),
-        row('Played on a Chromatic', rec.verifiedOnChromatic ? 'Yes, the uploader says so (shown as Verified)' : 'Not said'),
+        row('Played on a Chromatic', rec.verifiedOnChromatic ? 'Yes (shown as Verified)' : 'No'),
       ])),
-    sheet('private', 'Only you see this', null,
+    sheet('private', 'Only you see this',
       sheetList([
-        row('Contact email', email ? el('span', {}, el('a', { href: `mailto:${email}` }, email), el('span', { class: 'private-tag' }, 'Never publish')) : null),
-        row('Sent', formatTime(rec.receivedAt)),
-        row('Submission id', el('code', {}, rec.id)),
+        row('Contact email', email ? el('a', { href: `mailto:${email}` }, email) : null),
+        row('ID', el('code', {}, rec.id)),
       ])),
-    sheet('rom', 'The ROM file', null,
+    sheet('rom', 'ROM',
       sheetList([
         row('Built-in title', rom.headerTitle ? el('code', {}, rom.headerTitle) : null, 'rom'),
-        row('Size', formatSize(rom.sizeBytes)),
+        row('Size', formatSizeShort(rom.sizeBytes)),
         row('Colour', colourSupport(rom.cgb)),
         row('SHA-256', el('code', { class: 'hash-text' }, rom.sha256 || '')),
       ])),
-    sheet('check', 'Before you approve', null, el('ul', { class: 'checklist' }, ...CHECKLIST.map((item) => el('li', {}, item)))));
+    sheet('check', 'Before you approve', el('ul', { class: 'checklist' }, ...CHECKLIST.map((item) => el('li', {}, item)))));
 }
 
 function skeleton() {
@@ -148,9 +141,9 @@ export async function showSubmission(id, session) {
   } catch (err) {
     if (!live()) return;
     if (err.status === 404) {
-      showView(el('h1', { class: 'visually-hidden' }, 'Not in the queue'), lcdState('Not found', 'This game isn’t in the queue',
-        'It was approved or rejected already, or the link is wrong.', el('a', { class: 'btn btn-primary', href: '#review' }, 'Review the oldest waiting'),
-        el('a', { class: 'btn', href: '#submissions' }, 'See the queue')));
+      showView(el('h1', { class: 'visually-hidden' }, 'Not in the queue'), lcdState('Not found',
+        'This game isn’t in the queue. It was published or rejected already, or the link is wrong.',
+        el('a', { class: 'btn btn-primary', href: '#review' }, 'Start reviewing'), el('a', { class: 'btn', href: '#submissions' }, 'Open the queue')));
     } else if (err.status !== 401) {
       showView(el('h1', { class: 'visually-hidden' }, 'Review desk'), failureState(err, () => showSubmission(id, session)));
     }
@@ -175,7 +168,7 @@ export async function showSubmission(id, session) {
   });
   showView(el('div', { class: 'desk' },
     head(rec, list, index),
-    el('div', { class: 'desk-grid' },
+    el('div', { class: `desk-grid${flags.length ? ' has-flags' : ''}` },
       callout(flags),
       el('section', { class: 'desk-play', 'aria-label': 'Play it' }, player.node),
       factSheet(rec, flags, slugField)),

@@ -15,8 +15,9 @@ export function cartridge(game, { tag = 'div', href = null, cls = '', eager = fa
     el('span', { class: 'cart-shell' },
       el('span', { class: 'cart-label' },
         el('span', { class: 'cart-art' }, cover),
-        el('span', { class: 'cart-title' }, game.title || 'Untitled'),
-        el('span', { class: 'cart-foot' }, el('span', { class: 'cart-by' }, `by ${game.creator || 'unknown'}`),
+        // Long titles and names are cut to fit, as on the library; the tooltip has them whole.
+        el('span', { class: 'cart-title', title: game.title || null }, game.title || 'Untitled'),
+        el('span', { class: 'cart-foot' }, el('span', { class: 'cart-by', title: game.creator || null }, `by ${game.creator || 'unknown'}`),
           game.verified ? verifiedBadge('cart-flag', 'Verified') : null))));
 }
 

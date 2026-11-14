@@ -33,9 +33,8 @@ export function flagMark(flags) {
     flags.map((f) => flagWord(f.type)).join(', '));
 }
 
-/** Count badge for queue cards: "2 flags" in the warning colour, or a quiet "No flags". */
+/** Count badge for queue cards, "⚑ 2 flags" in the warning colour; nothing when there are none. */
 export function flagCount(count) {
-  return count
-    ? el('span', { class: 'flag-chip' }, el('span', { 'aria-hidden': 'true' }, '⚑ '), `${count} flag${count === 1 ? '' : 's'} to check`)
-    : el('span', { class: 'flag-chip is-clear' }, el('span', { 'aria-hidden': 'true' }, '✓ '), 'No flags');
+  if (!count) return null;
+  return el('span', { class: 'flag-chip' }, el('span', { 'aria-hidden': 'true' }, '⚑ '), `${count} flag${count === 1 ? '' : 's'}`);
 }

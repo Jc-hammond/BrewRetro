@@ -25,7 +25,7 @@ async function failureOf(res) {
     const { error } = await res.json();
     if (error && typeof error.message === 'string') return new ApiFailure(res.status, error.code, error.message, error.field);
   } catch { /* not our JSON: a proxy or an outage */ }
-  return new ApiFailure(res.status, 'http', `The server answered ${res.status}. Please try again.`);
+  return new ApiFailure(res.status, 'http', `The server answered ${res.status}. Try again in a moment.`);
 }
 
 /**
@@ -42,7 +42,7 @@ export async function request(path, { method = 'GET', body, as = 'json', signIn 
   try {
     res = await fetch(BASE + path, init);
   } catch {
-    throw new ApiFailure(0, 'network', 'Could not reach the server. Check your connection and try again.');
+    throw new ApiFailure(0, 'network', 'Can’t reach the server. Check your connection and try again.');
   }
   if (!res.ok) {
     const failure = await failureOf(res);

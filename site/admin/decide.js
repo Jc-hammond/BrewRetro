@@ -13,45 +13,32 @@ const BAN_REASON_MAX = 200; // as the worker's BAN_REASON_MAX
 const host = () => new URL(publicOrigin()).host;
 
 /**
- * Wording for Approve & publish, from where the server says it publishes (session.publishTarget):
- * 'github' (a commit; Cloudflare redeploys), 'site-folder' (serve.py writes the files), or off.
+ * What publishing does, for the confirm dialog, from where the server says it publishes
+ * (session.publishTarget): 'github' (a commit; Cloudflare redeploys) or 'site-folder' (serve.py
+ * writes the files). Said once, in the dialog, not under the button.
  */
-function publishWords(target, url) {
-  if (target === 'github') {
-    return {
-      line: `Goes live on ${host()} in a minute or two`,
-      confirm: `It is committed to GitHub and goes live at ${url} when Cloudflare redeploys, a minute or two from now. The submission then leaves the queue.`,
-      done: 'live in a minute or two',
-    };
-  }
-  if (target === 'site-folder') {
-    return {
-      line: 'Writes it into this server’s site folder; nothing is committed',
-      confirm: `It is written into the site folder this server serves (games.json and its games/ folder), as add_game.py does, at ${url}. Nothing is committed or pushed: do that yourself. The submission then leaves the queue.`,
-      done: 'in the local site folder',
-    };
-  }
-  return { line: 'Publishing isn’t set up: see Setup on Home', confirm: '', done: '' };
+function publishConsequence(target, address) {
+  return target === 'github'
+    ? `It goes live at ${address} in a minute or two.`
+    : `It’s added to this server’s site folder at ${address}. Commit and push it yourself.`;
 }
 
 /**
- * The URL name, with the public address it makes shown live and problems explained in place:
- * a bad shape, or a name the live library already uses. Empty means "made from the title".
+ * The URL name, with problems explained in place: a bad shape, or a name the live library already
+ * uses. Left empty it is made from the title, which the placeholder shows.
  */
 export function urlNameField(rec) {
   const auto = slugify(rec.title || '');
   const input = el('input', {
     type: 'text', id: 'slug', name: 'slug', maxlength: '60', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off',
-    placeholder: auto || 'type one', 'aria-describedby': 'slug-hint slug-status',
+    placeholder: auto, 'aria-describedby': 'slug-status',
   });
-  const address = el('a', { class: 'url-address', target: '_blank', rel: 'noopener' });
   const status = el('p', { class: 'url-status', id: 'slug-status', 'aria-live': 'polite' });
   const field = el('div', { class: 'field url-field', id: 'field-slug' },
     el('label', { for: 'slug' }, 'URL name'),
-    el('p', { class: 'hint', id: 'slug-hint' }, auto ? 'Made from the title. Type a different one to change the address.' : 'The title has no letters or digits to make one from, so type one.'),
+    // The fixed start of the address sits in the box, so the box reads as the whole address.
     el('div', { class: 'url-input' }, el('span', { class: 'url-prefix', 'aria-hidden': 'true' }, el('span', {}, `${host()}/game.html?g=`)), input),
-    status,
-    el('p', { class: 'url-preview' }, 'Public address: ', address));
+    status);
   let library = null;
   let forced = ''; // a problem the server reported, shown until the name changes
 
@@ -59,21 +46,17 @@ export function urlNameField(rec) {
   function problem() {
     const slug = current();
     if (forced) return forced;
-    if (!slug) return 'Couldn’t make a URL name from this title; type one.';
+    if (!slug) return 'The title has no letters or digits to make one from. Type one.';
     const shape = slugProblem(slug);
     if (shape) return shape;
     const taken = library && library.bySlug.get(slug);
-    return taken ? `Already used by “${taken.title}” in the library. Choose another, for example ${slug}-2.` : null;
+    return taken ? `“${taken.title}” already uses it. Try ${slug}-2.` : null;
   }
   function render() {
-    const slug = current();
-    const href = slug && !slugProblem(slug) ? publicGameUrl(slug) : '';
-    address.textContent = href || '—';
-    if (href) address.href = href; else address.removeAttribute('href');
     const text = problem();
     status.replaceChildren(text
       ? el('span', { class: 'url-bad' }, el('span', { 'aria-hidden': 'true' }, '✗ '), text)
-      : el('span', { class: 'url-ok' }, el('span', { 'aria-hidden': 'true' }, '✓ '), library ? 'Free to use.' : 'Looks right.'));
+      : el('span', { class: 'url-ok' }, el('span', { 'aria-hidden': 'true' }, '✓ '), library ? 'Available' : 'Looks right'));
     input.setAttribute('aria-invalid', text ? 'true' : 'false');
     field.classList.toggle('has-error', Boolean(text));
   }
@@ -93,52 +76,44 @@ export function urlNameField(rec) {
 }
 
 function publishFailureText(err) {
-  if (err.status === 500) {
-    return 'Something went wrong while publishing. It is safe to press Approve & publish again: if the game did go in, that only finishes the clean-up.';
-  }
-  return `Not published: ${err.message}`;
-}
-
-function choice(button, line, lineId) {
-  button.setAttribute('aria-describedby', lineId);
-  return el('div', { class: 'decide-choice' }, button, el('p', { class: 'decide-line', id: lineId }, line));
+  if (err.status === 500) return 'Publishing stopped partway. It’s safe to try again: a game is never added twice.';
+  return `Couldn’t publish: ${err.message}`;
 }
 
 /**
- * The sticky bar. `onDecided(message)` runs after a decision went through (the desk then moves
- * on). Returns { node, approve, reject, ban } so the desk can bind the shortcuts.
+ * The sticky bar: Reject and Reject & ban on the left, Approve & publish on the right. Each button
+ * is its own label; what it does is said once, in its confirm dialog, and its key is in the "?"
+ * list (and the tooltip). `onDecided(message)` runs after a decision went through (the desk then
+ * moves on). Returns { node, approve, reject, ban } so the desk can bind the shortcuts.
  */
 export function decisionBar(rec, session, slugField, onDecided) {
   const id = encodeURIComponent(rec.id);
   const title = rec.title || 'Untitled';
-  const words = publishWords(session.publishing ? session.publishTarget : null, '');
-  const key = (k) => el('kbd', { class: 'decide-key', 'aria-hidden': 'true' }, k);
-  const approveBtn = el('button', { type: 'button', class: 'btn btn-primary btn-approve', 'aria-keyshortcuts': 'A' }, 'Approve & publish', key('A'));
-  const rejectBtn = el('button', { type: 'button', class: 'btn', 'aria-keyshortcuts': 'R' }, 'Reject', key('R'));
-  const banBtn = el('button', { type: 'button', class: 'btn btn-danger', 'aria-keyshortcuts': 'B' }, 'Reject & ban', key('B'));
-  if (!session.publishing) approveBtn.setAttribute('aria-disabled', 'true');
+  const button = (label, key, cls) => el('button', { type: 'button', class: `btn ${cls}`, 'aria-keyshortcuts': key, title: `${label} (${key})` }, label);
+  const approveBtn = button('Approve & publish', 'A', 'btn-primary btn-approve');
+  const rejectBtn = button('Reject', 'R', 'btn-reject');
+  const banBtn = button('Reject & ban', 'B', 'btn-danger btn-ban');
+  if (!session.publishing) {
+    approveBtn.setAttribute('aria-disabled', 'true');
+    approveBtn.title = 'Publishing is off (see Home)';
+  }
   const bar = el('div', { class: 'decide', role: 'region', 'aria-label': 'Decision' },
-    el('div', { class: 'decide-inner' },
-      el('div', { class: 'decide-alt' },
-        choice(rejectBtn, 'Deletes this submission', 'decide-reject'),
-        choice(banBtn, 'Also blocks this exact ROM from being re-uploaded', 'decide-ban')),
-      el('div', { class: 'decide-main' }, choice(approveBtn, words.line, 'decide-approve'))));
+    el('div', { class: 'decide-inner' }, rejectBtn, banBtn, approveBtn));
 
   async function approve() {
     if (!session.publishing) {
-      setStatus(['Publishing isn’t set up on this deployment (see Setup on Home). Approve it from your computer instead: ',
+      setStatus(['Publishing is off. Approve it from your computer instead: ',
         el('code', {}, `python3 tools/review.py approve ${rec.id}`)], 'bad');
       return;
     }
     const problem = slugField.problem();
     if (problem) {
       slugField.focus();
-      setStatus(`Not published yet: ${problem}`, 'bad');
+      setStatus(`Check the URL name: ${problem}`, 'bad');
       return;
     }
-    const slug = slugField.current();
-    const url = publicGameUrl(slug);
-    const ok = await confirmAction({ title: `Publish “${title}”?`, text: publishWords(session.publishTarget, url).confirm, ok: 'Publish', tone: 'primary' });
+    const address = publicGameUrl(slugField.current()).replace(/^https?:\/\//, '');
+    const ok = await confirmAction({ title: `Publish “${title}”?`, text: publishConsequence(session.publishTarget, address), ok: 'Publish', tone: 'primary' });
     if (!ok) return;
     setStatus(`Publishing “${title}”…`, 'busy');
     const body = { addedAt: localDay() };
@@ -146,10 +121,10 @@ export function decisionBar(rec, session, slugField, onDecided) {
     try {
       const done = await whileBusy(approveBtn, 'Publishing…', bar, () => request(`submissions/${id}/publish`, { method: 'POST', body }));
       forgetLibrary();
-      const live = el('a', { href: publicGameUrl(done.slug), target: '_blank', rel: 'noopener' }, `${host()}/game.html?g=${done.slug}`);
+      const live = el('a', { href: publicGameUrl(done.slug), target: '_blank', rel: 'noopener' }, `“${title}”`);
       onDecided(done.alreadyPublished
-        ? ['Already in the library as ', live, '; cleared from the queue.']
-        : [`Published “${title}”: `, live, ` (${publishWords(session.publishTarget, '').done}).`]);
+        ? [live, ' was already published, so it left the queue.']
+        : ['Published ', live, session.publishTarget === 'github' ? '. It goes live in a minute or two.' : ' to the site folder.']);
     } catch (err) {
       if (err instanceof ApiFailure && err.field === 'slug') slugField.reject(err.message);
       setStatus(publishFailureText(err), 'bad');
@@ -157,33 +132,27 @@ export function decisionBar(rec, session, slugField, onDecided) {
   }
 
   async function reject() {
-    const ok = await confirmAction({
-      title: `Reject “${title}”?`,
-      text: 'The submission is deleted for good. Nobody is told automatically; the contact email is on the desk if you want to say why. The same ROM can be sent again.',
-      ok: 'Reject',
-    });
+    const ok = await confirmAction({ title: `Reject “${title}”?`, text: 'It’s deleted for good. The creator isn’t told and can send it again.', ok: 'Reject' });
     if (!ok) return;
     setStatus(`Rejecting “${title}”…`, 'busy');
     try {
       await whileBusy(rejectBtn, 'Rejecting…', bar, () => request(`submissions/${id}`, { method: 'DELETE' }));
       onDecided([`Rejected “${title}”.`]);
     } catch (err) {
-      setStatus(`Not rejected: ${err.message}`, 'bad');
+      setStatus(`Couldn’t reject: ${err.message}`, 'bad');
     }
   }
 
   async function ban() {
     const answer = await confirmAction({
-      title: `Reject “${title}” and ban its ROM?`,
-      text: 'The submission is deleted for good, and this exact ROM is refused from now on. You can lift the ban under Bans.',
+      title: `Reject and ban “${title}”?`,
+      text: 'It’s deleted for good, and this exact ROM can’t be sent again.',
       ok: 'Reject & ban',
-      field: {
-        label: 'Note for the ban list', hint: 'Only you see it, on the Bans page, so you remember what this was.',
-        value: `“${title}” by ${(rec.creator && rec.creator.name) || 'unknown'}`.slice(0, BAN_REASON_MAX), max: BAN_REASON_MAX,
-      },
+      // Pre-filled so the Bans list says what each ban was.
+      field: { label: 'Note for Bans', value: `“${title}” by ${(rec.creator && rec.creator.name) || 'unknown'}`.slice(0, BAN_REASON_MAX), max: BAN_REASON_MAX },
     });
     if (!answer) return;
-    setStatus(`Banning the ROM and rejecting “${title}”…`, 'busy');
+    setStatus(`Rejecting and banning “${title}”…`, 'busy');
     const body = { sha256: rec.rom.sha256 };
     if (answer.value) body.reason = answer.value;
     try {
@@ -191,9 +160,9 @@ export function decisionBar(rec, session, slugField, onDecided) {
         await request('bans', { method: 'POST', body });
         await request(`submissions/${id}`, { method: 'DELETE' });
       });
-      onDecided([`Rejected “${title}” and banned its ROM.`]);
+      onDecided([`Rejected and banned “${title}”.`]);
     } catch (err) {
-      setStatus(`Not finished: ${err.message}`, 'bad');
+      setStatus(`Couldn’t finish: ${err.message}`, 'bad');
     }
   }
 

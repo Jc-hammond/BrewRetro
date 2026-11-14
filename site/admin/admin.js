@@ -60,9 +60,9 @@ function leave(why) {
 async function signOut() {
   try {
     await request('session', { method: 'DELETE' });
-    leave('Signed out. See you next time.');
+    leave('Signed out.');
   } catch (err) {
-    setStatus(`Could not sign out: ${err.message}`, 'bad');
+    setStatus(`Couldn’t sign out: ${err.message}`, 'bad');
   }
 }
 
@@ -76,7 +76,7 @@ async function start() {
       return;
     }
     const unavailable = err.status === 404
-      ? lcdState('No admin', 'The admin page isn’t here', 'Open the admin address of the site (admin.playbrewretro.com).')
+      ? lcdState('Wrong address', 'The admin page is at admin.playbrewretro.com.')
       : failureState(err, start);
     showView(unavailable);
   }
@@ -85,7 +85,7 @@ async function start() {
 initShell();
 initSignIn(enter);
 initKeys(() => session !== null);
-whenSignedOut(() => leave('Your session ended, so you were signed out. Sign in again to carry on where you were.'));
+whenSignedOut(() => leave('Your session ended. Sign in to carry on where you were.'));
 document.getElementById('sign-out').addEventListener('click', signOut);
 document.getElementById('public-link').href = `${publicOrigin()}/`;
 window.addEventListener('hashchange', route);

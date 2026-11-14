@@ -128,3 +128,26 @@ desk one owner can use without thinking.
 - Removing a live game stays out of the page (it edits the repository); a report shows the exact
   `remove_game.py` steps instead.
 
+## 6. Polish pass
+
+The owner's note on the second round: the buttons had descriptions under them, things were said
+twice, and the copy could be tighter. The rule for this pass: say each thing once, in the place it
+is needed, in as few plain words as possible.
+
+- The decision bar is three buttons and nothing else: Reject and Reject & ban on the left,
+  Approve & publish on the right. What each does is said once, in its confirm dialog (the title
+  asks, the text gives the one consequence, the button names the action). Shortcut keys are in
+  the `?` list, the tooltips and `aria-keyshortcuts`, not drawn inside the buttons. The bar lays
+  itself out by its own width (a container query): one row wherever it fits, and on phones the
+  two secondary actions share a row above a full-width Approve & publish.
+- Removed where something else already said it: the home headline's counts (the tiles have
+  them), the queue's "Next up" chip and "No flags" chip, the all-clear box on an unflagged game,
+  the address line under the URL name (the box shows the address), the exact sent time beside
+  "sent 3 hours ago" (it is the tooltip), "Never publish" inside "Only you see this", the
+  report's reason restated as a heading and a sentence, the setup list's ON/OFF words beside its
+  LEDs (kept for screen readers), and the always-on Admin sign-in row.
+- One voice: plain, brief, sentence case, contractions, no "please"; "game" not "submission",
+  "ban" not "block", "sent" for uploads; failures start "Couldn't…". Setup says what to add in
+  Cloudflare in words; exact names stay only where the owner types them (`ADMIN_TOKEN`, `DB`).
+- One type scale, one corner radius for boxes, 40px minimum targets, focus rings that keep each
+  control's shape.

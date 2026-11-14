@@ -14,6 +14,7 @@ Both are custom domains of one Cloudflare Pages project (`brewretro`, also at `b
 | `site/_worker.js` | The whole backend: one plain-JavaScript ES module (Cloudflare Pages "advanced mode"). |
 | `site/_routes.json` | Which paths run the worker: `/api/*`, `/admin`, `/admin/*` and `/_worker.js`. Everything else is served as a static file without running it. |
 | `site/_headers` | Response headers for static files: a one-day `Cache-Control` for `/games/*` and `/vendor/*`. |
+| `site/manifest.webmanifest` | Home-screen app setup: added to a phone's home screen, the site opens full screen under its own icon. The public pages link it and `assets/img/apple-touch-icon.png`. The PNG icons are drawn by `tools/make_icons.py` (phones cannot use the SVG favicon). There is no service worker, so it needs a connection. |
 | `site/admin/` | The admin page, a review desk (`admin/index.html` and its modules): sign in, home overview, the queue, play, publish, reject, reports, bans. |
 | `site/games.json`, `site/games/<slug>/` | The catalog and each game's `<slug>.gbc` and `cover.png`. |
 | `site/play/` | The player, `play/index.html`: a handheld-shaped frame around the binjgb emulator. Built to be iframed. |
@@ -115,7 +116,7 @@ single field is at fault.
 |---|---|---|
 | `POST /api/submissions` | none | Submit a game: multipart `rom` (file), `cover` (file), `meta` (JSON text), `website` (honeypot). `201 { "id" }`. |
 | `POST /api/reports` | none | Report a live game: JSON `{ slug, reason, details?, contactEmail?, website }`. `201 { "id" }`. |
-| `GET /api/admin/session` | admin | `{ signedIn: true, publishing, publishTarget }`; 401 when not signed in. `publishTarget` says where Approve & publish writes: `"github"` (the worker, when set up), `"site-folder"` (the local API) or null (off); the page words its publish button from it. |
+| `GET /api/admin/session` | admin | `{ signedIn: true, publishing, publishTarget }`; 401 when not signed in. `publishTarget` says where Approve & publish writes: `"github"` (the worker, when set up), `"site-folder"` (the local API) or null (off); the page words its publish dialog from it. |
 | `POST /api/admin/session` | Origin | JSON `{ token }` → `{ signedIn: true, publishing, publishTarget }` and the `brew_admin` cookie. |
 | `GET /api/admin/overview` | admin | The admin page's home: `{ pending, oldestPendingAt, reports, bans, usage: { day, estimate, limit, sampled }, setup: { publishing, publishTarget, email } }`. Counts only, never a secret value. `usage.sampled` is true when the `DB` binding exists; `estimate` is today's (UTC) sampled count, 0 before the first sample, null when not sampled or D1 fails. Costs three KV list operations (the free plan allows 1,000 a day) and one D1 read. The local API answers `sampled: false`, `publishTarget: "site-folder"`, `email: false`. |
 | `DELETE /api/admin/session` | Origin | Clears the cookie → `{ signedIn: false }`. |
@@ -332,32 +333,36 @@ shows either the sign-in door (`signin.js`: one password field, `autocomplete="c
 beside a small handheld whose screen says what is happening) or the desk. A 401 on any call shows
 the door again with a note, and signing in returns to the same view.
 
-- **Home** (`home.js`, `GET api/admin/overview`): a headline that answers "what needs me?", three
-  tiles with LCD counts (games waiting with the oldest's wait, reports open, ROMs banned), today's
-  request meter (twenty LED segments; amber past 80%) and the setup checklist (sign-in, publishing,
-  email alerts: on/off, and one sentence on how to turn each on). Nothing waiting: an all-clear.
+- **Home** (`home.js`, `GET api/admin/overview`): today's date and the next step (Start reviewing,
+  or Open reports; nothing waiting: an all-clear line), three tiles with LCD counts and an LED lit
+  when they need you (games waiting with when the oldest was sent, open reports, banned ROMs),
+  today's request meter (twenty LED segments; amber past 80%) and setup (publishing, email alerts:
+  an LED for on or off and one sentence on what it does or how to switch it on).
 - **Queue** (`queue.js`): waiting games as the library's cartridges (cover pixelated, title,
-  creator), oldest first, with how long each has waited and a flag count in colour and words.
+  creator), oldest first, with when each was sent and, only when flagged, a flag count.
 - **Review desk** (`desk.js`, `decide.js`, `player.js`): one game at a time. The handheld
   (`play/index.html?local=1`) is on the page from the start; the ROM is fetched from
   `api/admin/submissions/<id>/rom` and posted with `load-rom`, and the player waits for its Play
   button, so nothing starts or sounds by itself (a pending ROM never has a public address). Beside
   it: flags in words at the top, each jumping to its field, which is marked where it appears; then
-  the fact sheet: what players will see (a cartridge preview, the URL name with its public address
-  shown live and collisions with the live `../games.json` explained in place, every public field),
-  what only the owner sees (contact email, sent time, id), the ROM (header title, size, colour,
-  SHA-256) and review.py's checklist. A sticky decision bar holds **Approve & publish** (primary;
-  its consequence line comes from `publishTarget`), **Reject** and **Reject & ban** (ban first,
-  then delete, as `review.py reject --ban`; the dialog offers a note for the ban list, prefilled
-  with the title and creator). Each asks in a dialog first. After a decision the desk opens the next
+  the fact sheet: what players see (a cartridge preview, the URL name in a box that shows the whole
+  public address, with collisions with the live `../games.json` explained in place, every public
+  field), what only the owner sees (contact email, id), the ROM (header title, size, colour,
+  SHA-256) and review.py's checklist. A sticky decision bar holds **Reject** and **Reject & ban**
+  on the left and **Approve & publish** (primary) on the right, in one row wherever it fits and
+  two on phones; the buttons carry no descriptions or key caps (the keys are in the `?` list and
+  the tooltips). Each asks in a dialog first, and the dialog is where the consequence is said (for
+  publishing, worded from `publishTarget`). **Reject & ban** bans first, then deletes, as
+  `review.py reject --ban`; its dialog offers a note for Bans, prefilled with the title and
+  creator. After a decision the desk opens the next
   waiting game (the one that was after it, else the oldest) and the toast says what happened and
   how many are left; an empty queue shows the all-clear.
 - **Reports** (`reports.js`): cards with the game's cover and title from the live catalog, the
-  reason as a word badge and when; one report shows the reason in words, the details, the private
+  reason as a word badge and when; one report shows the reason badge, the details, the private
   email, Open the live game, Dismiss, and the exact steps to take a game down
   (`tools/remove_game.py`, ban, push), since removal edits the repository.
-- **Bans** (`bans.js`): what was banned (the note kept with it, or the live game it matches), when,
-  the hash on demand, and Unban.
+- **Bans** (`bans.js`): what was banned (the note kept with it, the live game it matches, or the
+  start of its hash), when, the full hash on demand, and Unban.
 
 Keyboard (`keys.js`, listed in the `?` dialog): `1`–`4` switch tabs; on the desk `J`/`K` next and
 previous, `P` gives the keyboard to the game, `U` the URL name, `A` approve, `R` reject, `B` reject
@@ -365,7 +370,8 @@ and ban; on a report `O` opens the live game and `D` dismisses. They never fire 
 a modifier held or while a dialog is open, and the actions still confirm. Every submitted text goes
 in with `textContent`; links are made only for `https:` addresses, opened without a referrer. Each
 view starts with a placeholder in its final shape (no layout shift), and a slower answer for a view
-that was left never paints over the current one. The public site's address is the admin host
+that was left never paints over the current one. Times are written one way everywhere ("sent
+3 hours ago", the exact time as the tooltip), and each fact is shown once, where it is needed. The public site's address is the admin host
 without `admin.` (`slug.js`), or the same origin elsewhere.
 
 Player URL parameters (`site/play/config.js`): `g=<slug>` plays a catalog game; `local=1`

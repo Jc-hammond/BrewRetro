@@ -1,43 +1,43 @@
-// Banned ROMs, oldest first: what was banned (the note kept with it, or the live game it belongs
-// to), when, and Unban (the ROM may then be submitted again).
+// Banned ROMs, oldest first: what was banned (the note kept with it, the live game it belongs to,
+// or else the start of its hash), when, and Unban (the ROM may then be sent again).
 import { el } from '../assets/js/dom.js';
 import { request } from './api.js';
 import { loadLibrary } from './library.js';
-import { bar, confirmAction, failureState, formatTime, lcdState, plural, setStatus, showView, startView, timeAgo, whileBusy } from './ui.js';
+import { bar, confirmAction, failureState, lcdState, setStatus, showView, startView, timeAgo, whileBusy } from './ui.js';
 
 const short = (sha) => `${sha.slice(0, 12)}…`;
 
 function banCard(ban, library) {
   const live = library.bySha.get(ban.sha256);
   const unban = el('button', { type: 'button', class: 'btn btn-small' }, 'Unban');
-  const what = ban.reason || (live ? `“${live.title}” (still in the library)` : 'No note was kept');
+  const what = ban.reason || (live ? `“${live.title}”` : `ROM ${short(ban.sha256)}`);
   const item = el('li', { class: 'ban-card' },
-    el('span', { class: 'ban-icon', 'aria-hidden': 'true' }, '⦸'),
     el('div', { class: 'ban-main' },
-      el('p', { class: `ban-what${ban.reason || live ? '' : ' is-quiet'}` }, what),
-      el('p', { class: 'ban-meta' }, 'Banned ', timeAgo(ban.at), ' · ', formatTime(ban.at)),
-      el('details', { class: 'ban-hash' }, el('summary', {}, `ROM ${short(ban.sha256)}`), el('code', { class: 'hash-text' }, ban.sha256))),
+      el('p', { class: 'ban-what' }, what),
+      el('p', { class: 'ban-meta' }, timeAgo(ban.at, 'Banned'), live ? ' · still live' : ''),
+      // The full hash on demand; when there is no note, the title already shows its start.
+      el('details', { class: 'fine-print ban-hash' }, el('summary', {}, 'SHA-256'), el('code', { class: 'hash-text' }, ban.sha256))),
     unban);
   unban.addEventListener('click', async () => {
-    const ok = await confirmAction({ title: 'Lift this ban?', text: `This exact ROM (${short(ban.sha256)}) can be submitted again. Its note: ${what}`, ok: 'Unban' });
+    const ok = await confirmAction({ title: 'Unban this ROM?', text: `${what} can be sent again.`, ok: 'Unban' });
     if (!ok) return;
     try {
       await whileBusy(unban, 'Unbanning…', item, () => request(`bans/${encodeURIComponent(ban.sha256)}`, { method: 'DELETE' }));
-      setStatus(`Lifted the ban on ROM ${short(ban.sha256)}.`, 'ok');
+      setStatus(`Unbanned ${what}.`, 'ok');
       showBans();
     } catch (err) {
-      setStatus(`Not unbanned: ${err.message}`, 'bad');
+      setStatus(`Couldn’t unban: ${err.message}`, 'bad');
     }
   });
   return item;
 }
 
 function head(text) {
-  return el('header', { class: 'view-head' }, el('div', {}, el('h1', {}, 'Bans'), el('p', { class: 'lede' }, text)));
+  return el('header', { class: 'view-head' }, el('div', {}, el('h1', {}, 'Bans'), text ? el('p', { class: 'lede' }, text) : null));
 }
 
 export async function showBans() {
-  const live = startView(head('Loading the bans…'), el('ul', { class: 'ban-list', 'aria-hidden': 'true' },
+  const live = startView(head('Loading…'), el('ul', { class: 'ban-list', 'aria-hidden': 'true' },
     el('li', { class: 'ban-card is-blank' }, bar('50%'))));
   let bans;
   let library;
@@ -49,10 +49,9 @@ export async function showBans() {
   }
   if (!live()) return;
   if (!bans.length) {
-    showView(head('Nothing banned.'), lcdState('Empty', 'No banned ROMs',
-      'Reject & ban on the review desk adds one here: that exact ROM is then refused if anyone uploads it again.'));
+    showView(head(''), lcdState('None', 'Reject & ban adds a ROM here, so it can’t be sent again.'));
     return;
   }
-  showView(head(`${plural(bans.length, 'ROM')} refused if anyone uploads ${bans.length === 1 ? 'it' : 'them'} again, oldest first.`),
+  showView(head('These exact ROMs can’t be sent again. Oldest first.'),
     el('ul', { class: 'ban-list' }, ...bans.map((b) => banCard(b, library))));
 }

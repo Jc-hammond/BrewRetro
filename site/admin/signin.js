@@ -49,8 +49,8 @@ async function submit(e) {
     onSignedIn(session);
   } catch (err) {
     const wrong = err instanceof ApiFailure && err.status === 401;
-    showError(wrong ? 'That isn’t the admin token. Check it and try again.' : err.message);
-    setLcd('bad', wrong ? 'Try again' : 'No signal');
+    showError(wrong ? 'That token didn’t work. Check it and try again.' : err.message);
+    setLcd('bad', wrong ? 'Wrong key' : 'No signal');
     input.select();
   } finally {
     button.disabled = false;
@@ -76,7 +76,7 @@ export function showSignIn(why = '') {
   screen.hidden = false;
   note.textContent = why;
   note.hidden = !why;
-  setLcd('idle', why ? 'Sign in' : 'Insert key');
+  setLcd('idle', 'Insert key'); // the note says why; the screen is just the door
   input.focus();
 }
 

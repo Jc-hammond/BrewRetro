@@ -11,16 +11,17 @@ import { loadLibrary } from './library.js';
 import { setCounts } from './nav.js';
 import { publicGameUrl } from './slug.js';
 import {
-  bar, confirmAction, failureState, formatTime, lcdState, plural, setStatus, sheetList, showView, startView, timeAgo, whileBusy,
+  bar, confirmAction, failureState, lcdState, setStatus, sheetList, showView, startView, timeAgo, whileBusy,
 } from './ui.js';
 
+// The reason as the report form offers it; the badge is the only place it is said.
 const REASONS = {
-  broken: { word: 'Doesn’t work', tone: 'plain', means: 'The reporter says the game doesn’t start or doesn’t play properly.' },
-  not_original: { word: 'Not their own work', tone: 'warn', means: 'The reporter thinks it copies someone else’s game, characters, music or art.' },
-  offensive: { word: 'Offensive', tone: 'warn', means: 'The reporter finds something in the game or its page offensive.' },
-  other: { word: 'Something else', tone: 'plain', means: 'The reporter explains in the details.' },
+  broken: { word: 'Doesn’t work', tone: 'plain' },
+  not_original: { word: 'Not their own work', tone: 'warn' },
+  offensive: { word: 'Offensive', tone: 'warn' },
+  other: { word: 'Something else', tone: 'plain' },
 };
-const reasonOf = (r) => REASONS[r] || { word: String(r || 'Unknown'), tone: 'plain', means: '' };
+const reasonOf = (r) => REASONS[r] || { word: String(r || 'Unknown'), tone: 'plain' };
 const reasonBadge = (r) => el('span', { class: `reason reason-${reasonOf(r).tone}` }, reasonOf(r).word);
 
 /** The reported game as the library shows it, or a stand-in when it isn't in the live catalog. */
@@ -28,9 +29,10 @@ function gameOf(library, slug) {
   return library.bySlug.get(slug) || { slug, title: slug || 'Unknown game', creator: '', cover: null, missing: true };
 }
 
-function liveLink(slug, label = 'Open the live game') {
-  return el('a', { class: 'btn', href: publicGameUrl(slug), target: '_blank', rel: 'noopener', 'aria-keyshortcuts': 'O' },
-    label, el('span', { 'aria-hidden': 'true' }, ' ↗'));
+/** The live game in a new tab: the arrow says "new tab" to the eye, the hidden words to a screen reader. */
+function liveLink(slug) {
+  return el('a', { class: 'btn', href: publicGameUrl(slug), target: '_blank', rel: 'noopener', 'aria-keyshortcuts': 'O', title: 'Open the live game (O)' },
+    'Open the live game', el('span', { 'aria-hidden': 'true' }, '↗'), el('span', { class: 'visually-hidden' }, ' (new tab)'));
 }
 
 function head(title, text) {
@@ -45,12 +47,12 @@ function reportCard(r, library) {
       el('span', { class: 'report-main' },
         el('span', { class: 'report-game' }, game.title),
         game.creator ? el('span', { class: 'report-by' }, `by ${game.creator}`) : null,
-        el('span', { class: 'report-sub' }, reasonBadge(r.reason), ' ', timeAgo(r.receivedAt))),
+        el('span', { class: 'report-sub' }, reasonBadge(r.reason), ' ', timeAgo(r.receivedAt, 'Sent'))),
       el('span', { class: 'report-go', 'aria-hidden': 'true' }, '›')));
 }
 
 export async function showReports() {
-  const live = startView(head('Reports', 'Loading the reports…'),
+  const live = startView(head('Reports', 'Loading…'),
     el('ul', { class: 'report-list', 'aria-hidden': 'true' }, ...[0, 1].map(() => el('li', {}, el('span', { class: 'report-card is-blank' }, el('span', { class: 'report-thumb' }), bar('40%'))))));
   let reports;
   let library;
@@ -63,11 +65,11 @@ export async function showReports() {
   if (!live()) return;
   setCounts({ reports: reports.length });
   if (!reports.length) {
-    showView(head('Reports', 'Nothing open.'), lcdState('All clear', 'No open reports',
-      'When a visitor reports a game in the library, it appears here.', el('a', { class: 'btn', href: '#home' }, 'Back to Home')));
+    showView(head('Reports', ''), lcdState('All clear', 'When a player reports a live game, it shows up here.'));
     return;
   }
-  showView(head('Reports', `${plural(reports.length, 'report')} about live games, oldest first.`),
+  // The count is on the tab, so the line says what these are and their order.
+  showView(head('Reports', 'About live games, oldest first.'),
     el('ul', { class: 'report-list' }, ...reports.map((r) => reportCard(r, library))));
 }
 
@@ -76,19 +78,20 @@ function takeDown(slug) {
   const command = `python3 tools/remove_game.py ${slug} --yes`;
   const copy = el('button', { type: 'button', class: 'btn btn-small' }, 'Copy');
   copy.addEventListener('click', async () => {
-    setStatus((await copyText(command)) ? 'Copied the command.' : 'Couldn’t copy; select the command instead.', 'ok');
+    if (await copyText(command)) setStatus('Copied.', 'ok');
+    else setStatus('Couldn’t copy. Select the command instead.', 'bad');
   });
   return el('details', { class: 'more-details takedown' },
     el('summary', {}, 'How to take this game down'),
     el('ol', { class: 'steps' },
-      el('li', {}, 'In the project folder on your computer, run:', el('span', { class: 'command' }, el('code', {}, command), copy)),
-      el('li', {}, 'It prints a command that bans the ROM, so it can’t simply be uploaded again. Run that too (or ban it later under Bans).'),
-      el('li', {}, 'Commit and push. Cloudflare redeploys and the game is gone in a minute or two.'),
-      el('li', {}, 'Come back and dismiss this report.')));
+      el('li', {}, 'In the project folder, run:', el('span', { class: 'command' }, el('code', {}, command), copy)),
+      el('li', {}, 'Run the ban command it prints, so the ROM can’t be sent again.'),
+      el('li', {}, 'Commit and push. The game is gone in a minute or two.'),
+      el('li', {}, 'Dismiss this report.')));
 }
 
 export async function showReport(id) {
-  const live = startView(head('Report', 'Loading the report…'));
+  const live = startView(head('Report', 'Loading…'));
   let rep;
   let library;
   try {
@@ -96,8 +99,8 @@ export async function showReport(id) {
   } catch (err) {
     if (!live()) return;
     if (err.status === 404) {
-      showView(head('Report', ''), lcdState('Not found', 'This report isn’t open', 'It was dismissed already, or the link is wrong.',
-        el('a', { class: 'btn btn-primary', href: '#reports' }, 'See open reports')));
+      showView(head('Report', ''), lcdState('Not found', 'This report was dismissed already, or the link is wrong.',
+        el('a', { class: 'btn btn-primary', href: '#reports' }, 'Open reports')));
     } else if (err.status !== 401) {
       showView(head('Report', ''), failureState(err, () => showReport(id)));
     }
@@ -105,48 +108,43 @@ export async function showReport(id) {
   }
   if (!live()) return;
   const game = gameOf(library, rep.slug);
-  const reason = reasonOf(rep.reason);
-  const dismiss = el('button', { type: 'button', class: 'btn', 'aria-keyshortcuts': 'D', 'aria-describedby': 'dismiss-line' }, 'Dismiss report');
+  const dismiss = el('button', { type: 'button', class: 'btn', 'aria-keyshortcuts': 'D', title: 'Dismiss (D)' }, 'Dismiss');
   // Look first, then decide: the live game, then Dismiss (taking it down is the steps below).
-  const actions = el('div', { class: 'report-actions' },
-    game.missing ? null : el('div', { class: 'decide-choice' }, liveLink(rep.slug), el('p', { class: 'decide-line' }, 'Opens in a new tab')),
-    el('div', { class: 'decide-choice' }, dismiss, el('p', { class: 'decide-line', id: 'dismiss-line' }, 'Deletes this report; the game stays in the library')));
+  // What Dismiss does is said once, in its dialog.
+  const actions = el('div', { class: 'actions report-actions' }, game.missing ? null : liveLink(rep.slug), dismiss);
 
   async function doDismiss() {
-    const ok = await confirmAction({ title: 'Dismiss this report?', text: 'The report is deleted for good. The game stays in the library.', ok: 'Dismiss', tone: 'primary' });
+    const ok = await confirmAction({ title: 'Dismiss this report?', text: 'The report is deleted. The game stays live.', ok: 'Dismiss', tone: 'primary' });
     if (!ok) return;
     try {
       await whileBusy(dismiss, 'Dismissing…', actions, () => request(`reports/${encodeURIComponent(id)}`, { method: 'DELETE' }));
       setStatus(`Dismissed the report about “${game.title}”.`, 'ok');
       location.replace('#reports');
     } catch (err) {
-      setStatus(`Not dismissed: ${err.message}`, 'bad');
+      setStatus(`Couldn’t dismiss: ${err.message}`, 'bad');
     }
   }
   dismiss.addEventListener('click', doDismiss);
   setViewKeys({ d: doDismiss, o: () => { if (!game.missing) window.open(publicGameUrl(rep.slug), '_blank', 'noopener'); } });
 
-  showView(
+  showView(el('div', { class: 'report-view' },
     el('nav', { class: 'desk-top', 'aria-label': 'Reports' }, el('a', { class: 'crumb', href: '#reports' }, '← Reports')),
     el('div', { class: 'report-desk' },
       el('div', { class: 'report-game-col' },
         cartridge(game, { cls: 'cart-preview', eager: true }),
-        game.missing ? el('p', { class: 'box-note' }, `“${rep.slug}” isn’t in the live library (any more). If it was taken down, dismiss this report.`) : null),
+        game.missing ? el('p', { class: 'box-note' }, `“${rep.slug}” isn’t live any more. If you took it down, dismiss this report.`) : null),
       el('div', { class: 'report-body' },
         el('h1', { class: 'desk-title' }, `Report about ${game.title}`),
-        el('p', { class: 'desk-byline' }, reasonBadge(rep.reason), ' ', timeAgo(rep.receivedAt, 'sent ')),
+        el('p', { class: 'desk-byline' }, reasonBadge(rep.reason), ' ', timeAgo(rep.receivedAt, 'Sent')),
         el('section', { class: 'sheet', 'aria-labelledby': 'report-what' },
-          el('h2', { class: 'box-h', id: 'report-what' }, reason.word),
-          reason.means ? el('p', {}, reason.means) : null,
-          rep.details ? el('blockquote', { class: 'report-details long-text' }, rep.details) : el('p', { class: 'box-note' }, 'No details given.')),
+          el('h2', { class: 'box-h', id: 'report-what' }, 'Details'),
+          rep.details ? el('blockquote', { class: 'report-details long-text' }, rep.details) : el('p', { class: 'box-note' }, 'None given.')),
         el('section', { class: 'sheet', 'aria-labelledby': 'report-private' },
           el('h2', { class: 'box-h', id: 'report-private' }, 'Only you see this'),
           sheetList([
-            ['Reporter’s email', rep.contactEmail ? el('span', {}, el('a', { href: `mailto:${rep.contactEmail}` }, rep.contactEmail), el('span', { class: 'private-tag' }, 'Never publish')) : null],
-            ['Sent', formatTime(rep.receivedAt)],
-            ['Report id', el('code', {}, rep.id)],
-            ['Game', el('code', {}, rep.slug)],
+            ['Reporter’s email', rep.contactEmail ? el('a', { href: `mailto:${rep.contactEmail}` }, rep.contactEmail) : null],
+            ['ID', el('code', {}, rep.id)],
           ])),
         actions,
-        takeDown(rep.slug))));
+        takeDown(rep.slug)))));
 }

@@ -87,9 +87,12 @@ export function clearView() {
 /** A blank text bar for skeletons; `w` is a CSS width. */
 export const bar = (w, cls = '') => el('span', { class: `bar ${cls}`.trim(), style: `width:${w}`, 'aria-hidden': 'true' });
 
-/** A small LCD readout over a heading and a line: empty, all-clear and error states. */
-export function lcdState(lcd, title, text, ...actions) {
-  return el('div', { class: 'state' }, el('p', { class: 'state-lcd' }, lcd), el('h2', {}, title),
+/**
+ * A small LCD readout and one line under it: empty, all-clear and error states. The readout is the
+ * state's name (it is read out too), so the line only adds what to know or do next.
+ */
+export function lcdState(lcd, text, ...actions) {
+  return el('div', { class: 'state' }, el('p', { class: 'state-lcd' }, lcd),
     text ? el('p', {}, text) : null, actions.length ? el('div', { class: 'actions' }, ...actions) : null);
 }
 
@@ -97,17 +100,16 @@ export function lcdState(lcd, title, text, ...actions) {
 export function failureState(err, retry) {
   const again = el('button', { type: 'button', class: 'btn btn-primary' }, 'Try again');
   again.addEventListener('click', retry);
-  const offline = err && err.code === 'network';
-  return lcdState(offline ? 'No signal' : 'Error', offline ? 'Can’t reach the server' : 'That didn’t load',
-    err ? err.message : '', again);
+  return lcdState(err && err.code === 'network' ? 'No signal' : 'Error', err ? err.message : '', again);
 }
 
 // ---- the confirm dialog ----
 
 /**
  * Ask before an action. `tone` is 'primary' (the confirm button takes focus, so Enter goes ahead)
- * or 'danger' (Cancel takes focus: the safe choice is the default). `field`, optional, adds one
- * text input ({ label, hint, value, max }). Resolves to null when cancelled, else { value }.
+ * or 'danger' (Cancel takes focus: the safe choice is the default). The title asks the question,
+ * `text` says the one consequence, `ok` names the action. `field`, optional, adds one text input
+ * ({ label, value, max }). Resolves to null when cancelled, else { value }.
  */
 export function confirmAction({ title, text, ok, tone = 'danger', field = null }) {
   if (typeof dialog.showModal !== 'function') {
@@ -121,7 +123,7 @@ export function confirmAction({ title, text, ok, tone = 'danger', field = null }
   const slot = document.getElementById('confirm-field');
   let input = null;
   if (field) {
-    input = el('input', { type: 'text', id: 'confirm-input', maxlength: String(field.max), autocomplete: 'off', 'aria-describedby': 'confirm-input-hint' });
+    input = el('input', { type: 'text', id: 'confirm-input', maxlength: String(field.max), autocomplete: 'off' });
     input.value = field.value || '';
     // Enter in the field means "go ahead" (the form's first button is Cancel, which Enter would pick).
     input.addEventListener('keydown', (e) => {
@@ -131,8 +133,7 @@ export function confirmAction({ title, text, ok, tone = 'danger', field = null }
       }
     });
     slot.replaceChildren(el('div', { class: 'field' },
-      el('label', { for: 'confirm-input' }, field.label, ' ', el('span', { class: 'optional' }, '(optional)')),
-      el('p', { class: 'hint', id: 'confirm-input-hint' }, field.hint), input));
+      el('label', { for: 'confirm-input' }, field.label, ' ', el('span', { class: 'optional' }, '(optional)')), input));
   } else {
     slot.replaceChildren();
   }
@@ -165,28 +166,31 @@ export async function whileBusy(button, busyLabel, group, work) {
 
 // ---- times, links, fact lists ----
 
-/** An ISO timestamp in the reader's own time: "13 Nov 2026, 22:10". */
-export function formatTime(iso) {
+/** An ISO timestamp in the reader's own time and format: "13 Nov 2026, 22:10" or "Nov 13, 2026, 1:22 AM". */
+function formatTime(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'Unknown';
-  return d.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-/** How long ago `iso` was, in words: "under a minute", "5 minutes", "3 hours", "2 days". */
-export function sinceWords(iso, nowMs = Date.now()) {
+/** How long ago `iso` was, in words: "just now", "5 minutes ago", "3 hours ago", "2 days ago". */
+export function agoWords(iso, nowMs = Date.now()) {
   const ms = nowMs - new Date(iso).getTime();
-  if (!Number.isFinite(ms)) return 'an unknown time';
+  if (!Number.isFinite(ms)) return 'at an unknown time';
   const min = Math.floor(ms / 60000);
-  if (min < 1) return 'under a minute';
-  if (min < 60) return plural(min, 'minute');
+  if (min < 1) return 'just now';
+  if (min < 60) return `${plural(min, 'minute')} ago`;
   const hours = Math.floor(min / 60);
-  if (hours < 48) return plural(hours, 'hour');
-  return plural(Math.floor(hours / 24), 'day');
+  if (hours < 48) return `${plural(hours, 'hour')} ago`;
+  return `${plural(Math.floor(hours / 24), 'day')} ago`;
 }
 
-/** A <time> showing how long ago, with the exact time as its tooltip. */
-export function timeAgo(iso, prefix = '', suffix = ' ago') {
-  return el('time', { datetime: iso || '', title: formatTime(iso) }, `${prefix}${sinceWords(iso)}${suffix}`);
+/**
+ * A <time> saying when, "sent 5 minutes ago", with the exact time as its tooltip: every view
+ * writes times this one way, so the exact time is never shown beside it as well.
+ */
+export function timeAgo(iso, verb = 'sent') {
+  return el('time', { datetime: iso || '', title: formatTime(iso) }, `${verb} ${agoWords(iso)}`);
 }
 
 /** Today in the reader's own time zone, as YYYY-MM-DD: the date review.py would use. */
@@ -203,14 +207,14 @@ export function outLink(url) {
 
 /**
  * A <dl class="sheet-list"> from rows: [label, value, { flagged, id }]. Values are text or nodes;
- * empty ones show as a quiet "none" so every field is accounted for.
+ * empty ones show as a quiet dash so every field is accounted for.
  */
 export function sheetList(rows) {
   const dl = el('dl', { class: 'sheet-list' });
   for (const [label, value, opts = {}] of rows) {
     const empty = value === undefined || value === null || value === '';
     const row = el('div', { class: `sheet-row${opts.flagged ? ' is-flagged' : ''}`, id: opts.id || null },
-      el('dt', {}, label), el('dd', {}, opts.flagged || null, empty ? el('span', { class: 'none' }, 'none') : value));
+      el('dt', {}, label), el('dd', {}, opts.flagged || null, empty ? el('span', { class: 'none' }, el('span', { 'aria-hidden': 'true' }, '—'), el('span', { class: 'visually-hidden' }, 'none')) : value));
     dl.append(row);
   }
   return dl;

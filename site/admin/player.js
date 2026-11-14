@@ -8,8 +8,9 @@ import { el } from '../assets/js/dom.js';
 import { request } from './api.js';
 
 const PLAYER_SRC = '../play/index.html?local=1';
-const READY_NOTE = 'Press Play on the screen to start.';
-const KEYS_NOTE = 'Click the handheld to give it your keys: arrows move, X is A, Z is B, Enter is Start; Esc pauses.';
+// The player's own screen says "Play" once the ROM is in, so the note under it only covers
+// loading, failures and the keys.
+const KEYS_NOTE = 'Click the game to play with your keyboard: arrows, X for A, Z for B, Enter for Start. Esc pauses.';
 
 /** Returns { node, focus } for submission `rec`; the game loads straight away. */
 export function handheld(rec) {
@@ -38,7 +39,7 @@ export function handheld(rec) {
     }
     if (mine !== generation) return;
     frame.contentWindow.postMessage({ target: PLAYER_MESSAGE_TAG, type: 'load-rom', rom, title: rec.title }, location.origin, [rom]);
-    note.textContent = READY_NOTE;
+    note.textContent = '';
   }
 
   retry.addEventListener('click', load);
