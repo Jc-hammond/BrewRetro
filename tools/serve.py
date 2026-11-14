@@ -5,11 +5,15 @@
     python3 tools/serve.py --port 8113 --pending-dir /tmp/pending --stats-db /tmp/stats.sqlite3
 
 Static files come from site/ with Cache-Control: no-store, so a reload always shows the latest
-edits; .wasm is served as application/wasm and .gbc as application/octet-stream. /_worker.js is
-hidden, as in production. Every /api/ path is answered by localapi.py, the local copy of
-site/_worker.js: submissions are stored in .local/<id>/, ROM bans in .local/bans.json, reports
-in .local/reports/ and play counts and likes in .local/stats.sqlite3 unless --pending-dir or
---stats-db say otherwise.
+edits (site/_headers, the production caching rules, is deliberately not applied); .wasm is
+served as application/wasm and .gbc as application/octet-stream. The Cloudflare files
+(/_worker.js, /_routes.json, /_headers) are hidden, as in production. Every /api/ path is
+answered by localapi.py, the local copy of site/_worker.js: submissions are stored in
+.local/<id>/, ROM bans in .local/bans.json, reports in .local/reports/ and play counts and likes
+in .local/stats.sqlite3 unless --pending-dir or --stats-db say otherwise.
+
+The admin page is at /admin/ (sign in with the admin token). With --admin-host it and its
+sign-in cookie work only for requests to that host name, as ADMIN_HOST does in production.
 """
 
 import argparse
@@ -27,7 +31,7 @@ from rules import ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN
 from statsdb import StatsStore
 
 HOST = "127.0.0.1"
-HIDDEN_STATIC = {"/_worker.js"}  # never served as a static file, as in production
+HIDDEN_STATIC = {"/_worker.js", "/_routes.json", "/_headers"}  # never served as static files, as in production
 
 
 class PreviewHandler(SimpleHTTPRequestHandler):
@@ -67,17 +71,27 @@ class PreviewHandler(SimpleHTTPRequestHandler):
     def _is_api(self) -> bool:
         return self.api is not None and self._route_path().startswith("/api/")
 
+    def _is_hidden(self) -> bool:
+        """The Cloudflare files, and the admin page when asked for on a host other than --admin-host."""
+        path = self._route_path()
+        if path in HIDDEN_STATIC:
+            return True
+        is_admin = path == "/admin" or path.startswith("/admin/")
+        host = self.api.admin_host if self.api is not None else None
+        hostname = urlsplit("http://" + (self.headers.get("Host") or "")).hostname or ""
+        return is_admin and host is not None and hostname.lower() != host
+
     def do_GET(self) -> None:
         if self._is_api():
             return self._handle_api()
-        if self._route_path() in HIDDEN_STATIC:
+        if self._is_hidden():
             return self.send_error(404)
         super().do_GET()
 
     def do_HEAD(self) -> None:
         if self._is_api():
             return self._handle_api()
-        if self._route_path() in HIDDEN_STATIC:
+        if self._is_hidden():
             return self.send_error(404)
         super().do_HEAD()
 
@@ -119,17 +133,17 @@ class PreviewServer(ThreadingHTTPServer):
 def make_server(site_dir: str, port: int, pending_dir: str = DEFAULT_PENDING_DIR,
                 admin_token: Optional[str] = None, handler_class: type = PreviewHandler,
                 host: str = HOST, stats_db: Optional[str] = None,
-                worker_path: str = WORKER_PATH) -> Tuple[ThreadingHTTPServer, LocalApi]:
+                worker_path: str = WORKER_PATH, admin_host: Optional[str] = None) -> Tuple[ThreadingHTTPServer, LocalApi]:
     """stats_db: sqlite3 file for play counts and likes (default <pending_dir>/stats.sqlite3);
     pass "" to run without stats (the routes then answer 503 stats_unavailable). The moderation
-    word lists and the stats SQL are read from worker_path."""
+    word lists and the stats SQL are read from worker_path. admin_host: as ADMIN_HOST."""
     site_dir = os.path.abspath(site_dir)
     pending_dir = os.path.abspath(pending_dir)
     stats = None
     if stats_db != "":
         db_path = stats_db if stats_db is not None else os.path.join(pending_dir, STATS_DB_NAME)
         stats = StatsStore(db_path if db_path == ":memory:" else os.path.abspath(db_path), worker_path)
-    api = LocalApi(site_dir, pending_dir, admin_token, stats, WordFilter.from_worker(worker_path))
+    api = LocalApi(site_dir, pending_dir, admin_token, stats, WordFilter.from_worker(worker_path), admin_host)
     handler = functools.partial(handler_class, directory=site_dir, api=api)
     return PreviewServer((host, port), handler), api
 
@@ -145,6 +159,9 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
                         help="where submissions are stored (default: .local/ at the project root)")
     parser.add_argument("--stats-db", default=None,
                         help=f"sqlite3 file for play counts and likes (default: {STATS_DB_NAME} in the pending folder)")
+    parser.add_argument("--admin-host", default=None,
+                        help="serve the admin page and its sign-in only on this host name, as ADMIN_HOST does "
+                             "(default: any host)")
     return parser.parse_args(argv)
 
 
@@ -155,7 +172,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
     token = os.environ.get(ADMIN_TOKEN_ENV, DEFAULT_TOKEN)
     try:
-        server, api = make_server(args.site_dir, args.port, args.pending_dir, token, stats_db=args.stats_db)
+        server, api = make_server(args.site_dir, args.port, args.pending_dir, token, stats_db=args.stats_db,
+                                  admin_host=args.admin_host)
     except OSError as e:
         print(f"Cannot listen on {HOST}:{args.port}: {e}", file=sys.stderr)
         return 1
@@ -167,6 +185,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"Admin routes are off: {ADMIN_TOKEN_ENV} is shorter than {ADMIN_TOKEN_MIN} characters.")
     elif token == DEFAULT_TOKEN:
         print(f"Admin token: the local default ({ADMIN_TOKEN_ENV} is not set).")
+    if len(token) >= ADMIN_TOKEN_MIN:
+        print(f"Admin page at http://{args.admin_host or HOST}:{args.port}/admin/ (publishing writes into "
+              f"{os.path.abspath(args.site_dir)})")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

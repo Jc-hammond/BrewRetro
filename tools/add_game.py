@@ -66,6 +66,16 @@ class GameFields:
     verified: bool = False
 
 
+def fields_from_meta(meta: Dict[str, Any], added_at: str, slug: Optional[str]) -> GameFields:
+    """The fields of an approved submission, from submission.check_meta's cleaned values."""
+    return GameFields(
+        title=meta["title"], description=meta["description"], creator=meta["creatorName"],
+        tags=meta["tags"], added_at=added_at, creator_url=meta.get("creatorUrl"), slug=slug,
+        source_url=meta.get("sourceUrl"), license=meta.get("license"), concept=meta.get("concept"),
+        verified=meta["verifiedOnChromatic"],
+    )
+
+
 def build_entry(fields: GameFields, slug: str, info: gbrom.RomInfo) -> Dict[str, Any]:
     """Entry with keys in the same order as the seeded catalog."""
     creator: Dict[str, Any] = {"name": fields.creator.strip()}

@@ -2,7 +2,8 @@
 // reload always tests the current files), runs the tests in order and reports. The page title
 // becomes `PASS n/n` or `FAIL k/n`; window.__results holds { name, ok, error } per test.
 const V = Date.now();
-const SUITES = ['validation', 'routing', 'submissions', 'admin', 'stats', 'assets', 'moderation', 'reports'];
+const SUITES = ['validation', 'routing', 'submissions', 'admin', 'stats', 'assets', 'moderation', 'reports',
+  'session', 'notify', 'publish'];
 
 const h = await import(`./harness.js?v=${V}`);
 for (const name of SUITES) (await import(`./${name}.test.js?v=${V}`)).default(h);

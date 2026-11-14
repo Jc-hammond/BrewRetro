@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Review pending game submissions on a Brew Retro deployment (or the local serve.py).
 
-    export BREW_RETRO_URL=https://brew-retro.pages.dev
+    export BREW_RETRO_URL=https://playbrewretro.com
     export BREW_RETRO_ADMIN_TOKEN=...            # never passed on the command line
     python3 tools/review.py list
     python3 tools/review.py show <id>
@@ -40,7 +40,7 @@ import add_game
 from catalog import CatalogError
 from files import DEFAULT_PENDING_DIR, DEFAULT_SITE_DIR, atomic_write_bytes, is_same_or_inside
 from rules import ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN, SHA256_RE, is_valid_id
-from submission import SubmissionError, check_cover, check_meta, check_rom
+from submission import SubmissionError, check_cover, check_meta, check_rom, record_meta
 
 URL_ENV = "BREW_RETRO_URL"
 USER_AGENT = "BrewRetro-review/1.0 (owner tool; python-urllib)"
@@ -224,25 +224,6 @@ def download(client: AdminClient, sub_id: str) -> Tuple[Dict[str, Any], bytes, b
     return record, rom, cover
 
 
-def record_meta(record: Dict[str, Any]) -> Dict[str, Any]:
-    """Turn a stored record back into upload-form fields so the same rules can be re-applied."""
-    creator = record.get("creator") if isinstance(record.get("creator"), dict) else {}
-    meta: Dict[str, Any] = {
-        "title": record.get("title"),
-        "description": record.get("description"),
-        "creatorName": creator.get("name"),
-        "creatorUrl": creator.get("url"),
-        "tags": record.get("tags"),
-        "sourceUrl": record.get("sourceUrl"),
-        "license": record.get("license"),
-        "concept": record.get("concept"),
-        "verifiedOnChromatic": record.get("verifiedOnChromatic"),
-        "contactEmail": record.get("contactEmail"),
-        "confirmOriginal": True,
-    }
-    return meta
-
-
 def fmt_size(n: Any) -> str:
     if not isinstance(n, int):
         return "?"
@@ -352,12 +333,7 @@ def cmd_approve(client: AdminClient, args: argparse.Namespace) -> int:
     except SubmissionError as e:
         raise ReviewError(f"Submission fails the upload rules ({e.field or e.code}): {e.message}")
 
-    fields = add_game.GameFields(
-        title=meta["title"], description=meta["description"], creator=meta["creatorName"],
-        tags=meta["tags"], added_at=args.added_at, creator_url=meta.get("creatorUrl"),
-        slug=args.slug, source_url=meta.get("sourceUrl"), license=meta.get("license"),
-        concept=meta.get("concept"), verified=meta["verifiedOnChromatic"],
-    )
+    fields = add_game.fields_from_meta(meta, args.added_at, args.slug)
     try:
         plan = add_game.plan_game(args.site_dir, fields, rom, "rom.gbc", cover, f"submission {sub_id}")
     except (add_game.AddError, CatalogError) as e:
@@ -491,7 +467,7 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
         f"the environment variable {ADMIN_TOKEN_ENV}.",
     )
     parser.add_argument("--url", default=os.environ.get(URL_ENV),
-                        help=f"site address, e.g. https://brew-retro.pages.dev (default: env {URL_ENV})")
+                        help=f"site address, e.g. https://playbrewretro.com (default: env {URL_ENV})")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
                         help=f"seconds to wait for the server (default: {DEFAULT_TIMEOUT:g})")
     parser.add_argument("--site-dir", default=DEFAULT_SITE_DIR,
@@ -537,7 +513,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
     try:
         if not args.url:
-            raise ReviewError(f"Set {URL_ENV} or pass --url (e.g. https://brew-retro.pages.dev).")
+            raise ReviewError(f"Set {URL_ENV} or pass --url (e.g. https://playbrewretro.com).")
         token = os.environ.get(ADMIN_TOKEN_ENV, "")
         if not token:
             raise ReviewError(f"Set the admin token in the environment variable {ADMIN_TOKEN_ENV}.")

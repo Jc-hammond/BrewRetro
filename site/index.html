@@ -6,7 +6,8 @@
   <meta name="color-scheme" content="light dark">
   <title>Brew Retro — homebrew games for the ModRetro Chromatic</title>
   <meta name="description" content="A community library of original Game Boy Color homebrew games for the ModRetro Chromatic. Play in your browser, download the ROM, or install it with Codex.">
-  <script>try{var s=localStorage.getItem("brew-retro:shell");if(/^(inferno|leaf|bubblegum|volt|midnight)$/.test(s))document.documentElement.dataset.shell=s}catch(e){}</script>
+  <!-- The admin host (admin.<site>, see ADMIN_HOST) opens on the admin page; done here so the public home page never runs the worker. -->
+  <script>if(location.hostname.indexOf("admin.")===0)location.replace("admin/");try{var s=localStorage.getItem("brew-retro:shell");if(/^(inferno|leaf|bubblegum|volt|midnight)$/.test(s))document.documentElement.dataset.shell=s}catch(e){}</script>
   <link rel="stylesheet" href="assets/css/site.css">
   <noscript><style>#grid, #controls, #results-bar { display: none; }</style></noscript>
   <link rel="icon" href="assets/img/icon.svg" type="image/svg+xml">

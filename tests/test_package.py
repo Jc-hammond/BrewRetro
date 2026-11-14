@@ -1,13 +1,18 @@
-"""package.py: what goes into the deploy zip, and what is refused."""
+"""package.py: what goes into the deploy zip, and what is refused; and the Cloudflare files
+(site/_routes.json, site/_headers) that ship with it."""
 
+import json
 import os
+import re
 import shutil
+import unittest
 import zipfile
 
-from helpers import ROOT, TempDirTestCase, make_entry, make_png, make_rom, read_bytes, run_cli, write_site
+from helpers import REAL_SITE, ROOT, TempDirTestCase, make_entry, make_png, make_rom, read_bytes, run_cli, write_site
 
 import files
 import package
+import validate
 
 
 class PackageTests(TempDirTestCase):
@@ -111,6 +116,22 @@ class PackageTests(TempDirTestCase):
         self.assertEqual(self.build(dist)[0], 1)
         self.assertFalse(os.path.exists(dist))
 
+    def test_cloudflare_files_and_the_admin_page_ship_at_the_root(self):
+        self.write("site/_routes.json", b'{"version": 1, "include": ["/api/*"], "exclude": []}')
+        self.write("site/_headers", b"/games/*\n  Cache-Control: public, max-age=86400\n")
+        self.write("site/admin/index.html", b"<!doctype html>")
+        self.write("site/admin/admin.js", b"//")
+        self.assertTrue(validate.validate_catalog(self.site)["ok"], "validate.py ignores them")
+        dist = self.path("dist")
+        self.assertEqual(self.build(dist)[0], 0)
+        self.assertEqual(self.pack()[0], 0)
+        with zipfile.ZipFile(self.out) as z:
+            names = z.namelist()
+        for name in ("_worker.js", "_routes.json", "_headers", "admin/index.html", "admin/admin.js"):
+            self.assertIn(name, names)
+            self.assertTrue(os.path.isfile(os.path.join(dist, name)), name)
+        self.assertEqual(read_bytes(os.path.join(dist, "_headers")), read_bytes(os.path.join(self.site, "_headers")))
+
     def test_dev_folders_are_left_out(self):
         self.write("site/assets/js/dev/upload-stub.js", b"// test helper")
         self.write("site/dev/notes.txt", b"local only")
@@ -154,6 +175,70 @@ class PackageTests(TempDirTestCase):
         self.assertEqual(self.pack()[0], 0)
         self.assertTrue(zipfile.is_zipfile(self.out))
         self.assertEqual([n for n in os.listdir(self.path("out")) if n.startswith(".tmp-")], [])
+
+
+def pages_rule_matches(rule: str, path: str) -> bool:
+    """Cloudflare Pages _routes.json matching: `*` stands for anything, including slashes."""
+    return re.fullmatch(".*".join(re.escape(part) for part in rule.split("*")), path) is not None
+
+
+class RoutesFileTests(unittest.TestCase):
+    """site/_routes.json decides which requests run the worker (each counts against the daily limit)."""
+
+    def setUp(self):
+        with open(os.path.join(REAL_SITE, "_routes.json"), encoding="utf-8") as f:
+            self.routes = json.load(f)
+        with open(os.path.join(REAL_SITE, "_worker.js"), encoding="utf-8") as f:
+            self.worker = f.read()
+
+    def covered(self, path: str) -> bool:
+        return any(pages_rule_matches(r, path) for r in self.routes["include"]) and \
+            not any(pages_rule_matches(r, path) for r in self.routes["exclude"])
+
+    def test_shape_and_cloudflare_limits(self):
+        self.assertEqual(set(self.routes), {"version", "include", "exclude"})
+        self.assertEqual(self.routes["version"], 1)
+        rules = self.routes["include"] + self.routes["exclude"]
+        self.assertIn("/api/*", self.routes["include"])
+        self.assertLessEqual(len(rules), 100)
+        self.assertGreaterEqual(len(self.routes["include"]), 1)
+        for rule in rules:
+            self.assertIsInstance(rule, str)
+            self.assertTrue(rule.startswith("/"), rule)
+            self.assertLessEqual(len(rule), 100, rule)
+        self.assertEqual(len(rules), len(set(rules)), "no repeats")
+
+    def test_every_worker_route_runs_the_worker(self):
+        literals = set(re.findall(r"'(/api/[a-z/]*)'", self.worker))
+        self.assertTrue({"/api/submissions", "/api/reports", "/api/stats", "/api/plays", "/api/likes",
+                         "/api/admin/"} <= literals, literals)
+        block = re.search(r"const ADMIN_ROUTES = \{(.*?)\};", self.worker, re.S).group(1)
+        names = re.findall(r"^\s*([a-z]+):", block, re.M)
+        self.assertEqual(sorted(names), ["bans", "reports", "session", "submissions"])
+        paths = literals | {f"/api/admin/{n}" for n in names} | {
+            "/api/admin/submissions/abcdef-12345678/publish", "/api/nope",
+            "/admin", "/admin/", "/admin/index.html", "/admin/admin.js", "/_worker.js", "/_worker.js/x"}
+        for path in paths:
+            self.assertTrue(self.covered(path), path)
+
+    def test_static_files_do_not_run_the_worker(self):
+        for path in ("/", "/index.html", "/game.html", "/games.json", "/games/meteor-mayhem/meteor-mayhem.gbc",
+                     "/play/index.html", "/vendor/binjgb/binjgb.wasm", "/assets/css/site.css", "/apix", "/administrator"):
+            self.assertFalse(self.covered(path), path)
+
+    def test_headers_file_caches_roms_covers_and_the_emulator_for_a_day(self):
+        with open(os.path.join(REAL_SITE, "_headers"), encoding="utf-8") as f:
+            lines = [line.rstrip("\n") for line in f if line.strip() and not line.startswith("#")]
+        rules = {}
+        for line in lines:
+            if not line.startswith(" "):
+                current = line
+                rules[current] = []
+            else:
+                rules[current].append(line.strip())
+        self.assertEqual(rules, {"/games/*": ["Cache-Control: public, max-age=86400"],
+                                 "/vendor/*": ["Cache-Control: public, max-age=86400"]})
+        self.assertFalse(pages_rule_matches("/games/*", "/games.json"), "the catalog keeps the defaults")
 
 
 class GitignoreTests(TempDirTestCase):

@@ -2,24 +2,39 @@
  * Brew Retro: the whole backend, as a Cloudflare Pages advanced-mode worker.
  *
  * Plain ES module, no imports, no build step. It must sit at the root of the deployed folder
- * (site/_worker.js -> /_worker.js in the zip). Everything outside /api/ is the static site,
- * served by env.ASSETS; tools/localapi.py mirrors these routes for local development.
+ * (site/_worker.js -> /_worker.js in the zip). site/_routes.json sends only /api/*, the admin
+ * pages and /_worker.js here; every other path is a static file Cloudflare serves without
+ * running this code (site/_headers sets their caching). tools/localapi.py mirrors the API for
+ * local development.
  *
- * Bindings on the Pages project:
+ * Bindings and settings on the Pages project:
  *   SUBMISSIONS          KV namespace: the pending queue, ROM bans and reports. Missing -> 503 storage_unavailable.
- *   DB                   D1 database: play counts and likes (tables create themselves).
- *                        Missing -> the stats routes answer 503 stats_unavailable.
+ *   DB                   D1 database: play counts, likes, the request estimate and the email cap
+ *                        (tables create themselves). Missing -> the stats routes answer 503
+ *                        stats_unavailable and no email is sent.
  *   ADMIN_TOKEN          secret, at least 16 characters. Missing/short -> 503 admin_disabled.
+ *   ADMIN_HOST           optional; the admin page's host name. When set, /admin/ and the sign-in
+ *                        cookie work only there.
  *   DISCORD_WEBHOOK_URL  optional secret; each new submission and report is announced there.
+ *   EMAIL_API_TOKEN      optional secret; with EMAIL_API_URL (https), ALERT_EMAIL_TO and
+ *                        ALERT_EMAIL_FROM, the owner is emailed about submissions, reports and
+ *                        the daily request limit.
+ *   GITHUB_TOKEN         optional secret; with GITHUB_REPO (and GITHUB_BRANCH, default main) the
+ *                        admin page can publish an approved game as one commit.
  *
  * Routes (all JSON, Cache-Control: no-store unless noted; errors are
- * { "error": { "code", "message", "field" } }):
+ * { "error": { "code", "message", "field" } }). "admin" means the Bearer token or the
+ * sign-in cookie:
  *   POST   /api/submissions                    multipart rom + cover + meta (+ honeypot website) -> 201 { id }
  *   POST   /api/reports                        { slug, reason, details?, contactEmail?, website } -> 201 { id }
+ *   GET    /api/admin/session                  admin: { signedIn: true, publishing }
+ *   POST   /api/admin/session                  { token } -> sets the brew_admin cookie
+ *   DELETE /api/admin/session                  clears the cookie
  *   GET    /api/admin/submissions              admin: { submissions: [summary] }, oldest first
  *   GET    /api/admin/submissions/<id>         admin: the stored record
  *   GET    /api/admin/submissions/<id>/rom     admin: ROM bytes
  *   GET    /api/admin/submissions/<id>/cover   admin: cover PNG bytes
+ *   POST   /api/admin/submissions/<id>/publish admin: { slug?, addedAt? } -> one commit on GITHUB_BRANCH
  *   DELETE /api/admin/submissions/<id>         admin: { deleted: true }
  *   GET    /api/admin/bans                     admin: { bans: [{ sha256, at, reason }] }
  *   POST   /api/admin/bans                     admin: { sha256, reason? } -> { banned: true }
@@ -32,7 +47,11 @@
  *   POST   /api/plays                          { slug, voter } -> { counted }
  *   POST   /api/likes                          { slug, voter, liked } -> { liked, likes }
  *   anything else under /api/                  404 not_found; a wrong method is 405 method_not_allowed
- *   everything outside /api/                   env.ASSETS; /vendor/ and /games/ get a one-day Cache-Control
+ *   /admin/...                                 the admin page from env.ASSETS; the site's 404 off ADMIN_HOST
+ *   everything else                            env.ASSETS, untouched (should this worker be asked)
+ *
+ * About 1 in 20 invocations adds 20 to today's request estimate (D1), and the owner is emailed
+ * when it crosses 50%, 80% and 100% of the free plan's daily limit.
  *
  * A few pure helpers are exported by name for the browser tests in tests/worker/.
  */
@@ -91,8 +110,33 @@ const REPORT_DETAILS_MAX = 500;
 const REPORTS_PER_DAY = 5;
 const REPORTS_OPEN_MAX = 200;
 
-const ASSET_CACHE_CONTROL = 'public, max-age=86400';
-const CACHEABLE_ASSET_STATUS = new Set([200, 206, 304]);
+// Admin sign-in. The cookie is `<expiry ms>.<hex HMAC-SHA256(ADMIN_TOKEN, SESSION_LABEL:expiry)>`,
+// so rotating the token signs every session out. Must match tools/rules.py.
+export const SESSION_COOKIE = 'brew_admin';
+export const SESSION_LABEL = 'brew-retro admin session v1';
+export const SESSION_MAX_AGE_S = 7 * 24 * 60 * 60;
+const SESSION_BODY_MAX = 1024;
+const SESSION_VALUE = /^(\d{1,16})\.([0-9a-f]{64})$/;
+const SAFE_METHODS = new Set(['GET', 'HEAD']);
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+// Usage alerts: the free plan's daily function requests (reset at 00:00 UTC), estimated from a
+// 1-in-USAGE_SAMPLE sample, and the share of it at which the owner is emailed.
+export const DAILY_REQUEST_LIMIT = 100000;
+export const USAGE_SAMPLE = 20;
+export const USAGE_THRESHOLDS = Object.freeze([50, 80, 100]);
+// At most this many submission and report emails per UTC day; usage alerts (at most one per
+// threshold) have their own slots on top, so a flood of submissions cannot hide them.
+export const EMAIL_DAILY_CAP = 30;
+
+// Publishing: the repository layout the commit writes into (site/ at the repository root) and
+// the request body. Must match tools/localapi.py.
+const PUBLISH_BODY_MAX = 1024;
+const SITE_DIR_IN_REPO = 'site';
+const GITHUB_API = 'https://api.github.com';
+const GITHUB_REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const GITHUB_BRANCH_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*(\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$/;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -117,6 +161,7 @@ export const SQL_SCHEMA = Object.freeze([
   'CREATE INDEX IF NOT EXISTS play_marks_day ON play_marks (day)',
   'CREATE TABLE IF NOT EXISTS likes (slug TEXT NOT NULL, voter TEXT NOT NULL, PRIMARY KEY (slug, voter))',
   'CREATE TABLE IF NOT EXISTS rate_limits (day TEXT NOT NULL, key TEXT NOT NULL, kind TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, key, kind))',
+  'CREATE TABLE IF NOT EXISTS usage_days (day TEXT NOT NULL PRIMARY KEY, requests INTEGER NOT NULL DEFAULT 0, alerted INTEGER NOT NULL DEFAULT 0, emails INTEGER NOT NULL DEFAULT 0)',
 ]);
 export const SQL = Object.freeze({
   // ?1 day, ?2 hashed client key, ?3 kind ('play' | 'like')
@@ -137,6 +182,12 @@ export const SQL = Object.freeze({
   // ?1 oldest day to keep
   pruneMarks: 'DELETE FROM play_marks WHERE day < ?1',
   pruneRates: 'DELETE FROM rate_limits WHERE day < ?1',
+  // ?1 day, ?2 sampled requests to add: the new estimate and the highest threshold already emailed
+  usageAdd: 'INSERT INTO usage_days (day, requests) VALUES (?1, ?2) ON CONFLICT (day) DO UPDATE SET requests = requests + ?2 RETURNING requests, alerted',
+  // ?1 day, ?2 threshold percent: changes only for the one request that raises it
+  usageAlert: 'UPDATE usage_days SET alerted = ?2 WHERE day = ?1 AND alerted < ?2',
+  // ?1 day, ?2 emails allowed today: changes (and counts the email) only while under the cap
+  emailCount: 'INSERT INTO usage_days (day, emails) VALUES (?1, 1) ON CONFLICT (day) DO UPDATE SET emails = emails + 1 WHERE emails < ?2',
 });
 /* SQL:END */
 
@@ -190,6 +241,9 @@ const unknownGame = () => new ApiError(404, 'unknown_game', 'There is no game wi
 const bodyTooLarge = (max) => new ApiError(413, 'too_large', `The request body is too large. The limit is ${max / 1024} KB.`);
 const badBody = (message, field = null) => new ApiError(400, 'invalid_field', message, field);
 const romBanned = () => new ApiError(403, 'rom_banned', "This ROM was removed from the library and can't be submitted again.", 'rom');
+const unauthorized = (message = 'Missing or wrong admin token.') => new ApiError(401, 'unauthorized', message, null, { 'WWW-Authenticate': 'Bearer' });
+const badOrigin = () => new ApiError(403, 'bad_origin', 'This request must come from the admin page itself.');
+const publishFailed = (message) => new ApiError(502, 'publish_failed', message);
 
 // ---------------------------------------------------------------------------------------------
 // Small pure helpers
@@ -260,6 +314,18 @@ export async function constantTimeEqual(a, b) {
   let diff = 0;
   for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
+}
+
+async function hmacSha256Hex(key, message) {
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey('raw', enc.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return toHex(await crypto.subtle.sign('HMAC', k, enc.encode(message)));
+}
+
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -734,6 +800,61 @@ export function discordReportMessage(report) {
   };
 }
 
+// Owner emails: { subject, text, html }. Submitted text is escaped in the HTML and kept to one
+// line in the subject; contact emails and report details are never included.
+
+const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim();
+
+/** An email from paragraphs (strings) and lists (arrays of strings), as plain text and HTML. */
+function composeEmail(subject, blocks) {
+  const text = blocks.map((b) => (Array.isArray(b) ? b.map((i) => `- ${i}`).join('\n') : b)).join('\n\n');
+  const html = blocks.map((b) => (Array.isArray(b)
+    ? `<ul>${b.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul>`
+    : `<p>${escapeHtml(b).replace(/\n/g, '<br>')}</p>`)).join('\n');
+  return { subject: oneLine(subject).slice(0, 200), text: `${text}\n`, html };
+}
+
+export function submissionEmail(record, adminUrl) {
+  const flags = record.flags || [];
+  return composeEmail(`New submission: ${record.title} by ${record.creator.name}`, [
+    'A new game is waiting for review on Brew Retro.',
+    [`Title: ${record.title}`, `Creator: ${record.creator.name}`, `ROM: ${Math.round(record.rom.sizeBytes / 1024)} KB`,
+      `Flags: ${flags.length ? flags.length : 'none'}`],
+    ...(flags.length ? [flags.map((f) => `${f.type} in ${f.field}: ${f.note}`)] : []),
+    `Review it: ${adminUrl}#submission/${record.id}`,
+  ]);
+}
+
+export function reportEmail(report, adminUrl) {
+  return composeEmail(`New report: ${report.slug} (${report.reason})`, [
+    'Someone reported a game on Brew Retro.',
+    [`Game: ${report.slug}`, `Reason: ${report.reason}`],
+    `Read it: ${adminUrl}#reports/${report.id}`,
+  ]);
+}
+
+/** The alert for crossing `threshold` percent of the daily limit, with `estimate` requests counted. */
+export function usageEmail(threshold, estimate, nowMs) {
+  const n = (x) => x.toLocaleString('en-US');
+  const resetMs = (Math.floor(nowMs / DAY_MS) + 1) * DAY_MS; // the next 00:00 UTC
+  const hours = Math.max(1, Math.ceil((resetMs - nowMs) / 3600000));
+  const full = threshold >= 100;
+  return composeEmail(full
+    ? 'Brew Retro has used its free requests for today'
+    : `Brew Retro has used ${threshold}% of today's free requests`, [
+    `Brew Retro has used about ${n(estimate)} of the ${n(DAILY_REQUEST_LIMIT)} requests a day that Cloudflare's free plan allows (an estimate, counted 1 in ${USAGE_SAMPLE}).`,
+    full
+      ? 'At the limit, Cloudflare stops running the site\'s server code until the daily reset. That means:'
+      : 'If it reaches 100%, Cloudflare stops running the site\'s server code until the daily reset. That would mean:',
+    [
+      'Stops working: play counts, likes, uploads, reports and the admin page.',
+      'Keeps working: every page of the site, and the games themselves still load and play.',
+      `It resets at 00:00 UTC, in about ${hours} hour${hours === 1 ? '' : 's'}.`,
+    ],
+    'Upgrading the Cloudflare account to the Workers Paid plan removes this daily limit.',
+  ]);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Storage: the live catalog (games.json via ASSETS), the KV queue, the D1 stats tables
 // ---------------------------------------------------------------------------------------------
@@ -1010,18 +1131,121 @@ function bodySlug(body) {
   return body.slug;
 }
 
-/** Posts a message to the Discord webhook, when one is configured, without delaying the answer. */
-function announce(env, ctx, deps, message) {
-  const hook = env.DISCORD_WEBHOOK_URL;
-  if (typeof hook !== 'string' || hook === '') return;
-  const notify = deps.fetch(hook, {
+// ---------------------------------------------------------------------------------------------
+// Telling the owner: Discord and email, and the daily request estimate behind usage alerts
+// ---------------------------------------------------------------------------------------------
+
+/** The email settings when all four are present and the endpoint is https, else null (email off). */
+function emailConfig(env) {
+  const { EMAIL_API_TOKEN: token, EMAIL_API_URL: url, ALERT_EMAIL_TO: to, ALERT_EMAIL_FROM: from } = env;
+  if (![token, url, to, from].every((v) => typeof v === 'string' && v.trim() !== '')) return null;
+  try {
+    if (new URL(url).protocol !== 'https:') return null;
+  } catch (_) {
+    return null;
+  }
+  return { token, url, to: to.trim(), from: from.trim() };
+}
+
+/** Where emails link to: the admin page on ADMIN_HOST, or on this deployment. */
+function adminPageUrl(env, request) {
+  const host = adminHost(env);
+  return host ? `https://${host}/admin/` : new URL('/admin/', request.url).href;
+}
+
+/**
+ * What the owner is told about an event, per channel: { discord?, email?, alert? }. Submissions
+ * and reports go to Discord and email; usage alerts (`alert`: they use the reserved email
+ * slots) to email only.
+ */
+export function ownerMessages(event, adminUrl) {
+  if (event.type === 'submission') {
+    return { discord: discordMessage(event.record), email: submissionEmail(event.record, adminUrl) };
+  }
+  if (event.type === 'report') {
+    return { discord: discordReportMessage(event.report), email: reportEmail(event.report, adminUrl) };
+  }
+  return { email: usageEmail(event.threshold, event.estimate, event.nowMs), alert: true };
+}
+
+async function postDiscord(env, deps, message) {
+  const res = await deps.fetch(env.DISCORD_WEBHOOK_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(message),
-  }).then((res) => {
-    if (!res.ok) console.error('Discord webhook returned', res.status);
-  }).catch((err) => console.error('Discord webhook failed', err));
-  if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(notify);
+  });
+  if (!res.ok) console.error('Discord webhook returned', res.status);
+}
+
+/** Sends one email unless today's cap is reached; the cap is counted in D1, so no DB means no email. */
+async function sendOwnerEmail(env, deps, config, email, alert) {
+  const db = env.DB;
+  if (!db) {
+    console.error('Owner email not sent: the DB binding (which keeps the daily email cap) is missing');
+    return;
+  }
+  await ensureSchema(db);
+  const cap = EMAIL_DAILY_CAP + (alert ? USAGE_THRESHOLDS.length : 0);
+  const counted = await db.prepare(SQL.emailCount).bind(utcDay(deps.now()), cap).run();
+  if (!counted.meta || counted.meta.changes !== 1) {
+    console.error(`Owner email not sent: today's cap of ${cap} emails is reached`);
+    return;
+  }
+  const res = await deps.fetch(config.url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: config.from, to: config.to, ...email }),
+  });
+  if (!res.ok) console.error('The email API returned', res.status);
+}
+
+/**
+ * The one place that decides what reaches the owner. Sends in ctx.waitUntil and logs failures,
+ * so a notification never delays or fails the request that caused it.
+ */
+function notifyOwner(request, env, ctx, deps, event) {
+  if (!ctx || typeof ctx.waitUntil !== 'function') return;
+  const messages = ownerMessages(event, adminPageUrl(env, request));
+  const hook = env.DISCORD_WEBHOOK_URL;
+  if (messages.discord && typeof hook === 'string' && hook !== '') {
+    ctx.waitUntil(postDiscord(env, deps, messages.discord).catch((err) => console.error('Discord webhook failed', err)));
+  }
+  const config = emailConfig(env);
+  if (messages.email && config) {
+    ctx.waitUntil(sendOwnerEmail(env, deps, config, messages.email, messages.alert === true)
+      .catch((err) => console.error('Owner email failed', err)));
+  }
+}
+
+/** The highest threshold that `requests` reaches and that was not emailed yet, or null. */
+export function crossedThreshold(requests, alerted) {
+  let hit = null;
+  for (const t of USAGE_THRESHOLDS) if (t > alerted && requests >= (DAILY_REQUEST_LIMIT * t) / 100) hit = t;
+  return hit;
+}
+
+async function recordUsage(request, env, ctx, deps) {
+  const db = env.DB;
+  const nowMs = deps.now();
+  const day = utcDay(nowMs);
+  await ensureSchema(db);
+  const row = await db.prepare(SQL.usageAdd).bind(day, USAGE_SAMPLE).first();
+  const threshold = row ? crossedThreshold(Number(row.requests), Number(row.alerted)) : null;
+  if (threshold === null) return;
+  // Conditional update: of several requests crossing at once, only one sees a change and emails.
+  const raised = await db.prepare(SQL.usageAlert).bind(day, threshold).run();
+  if (!raised.meta || raised.meta.changes !== 1) return;
+  notifyOwner(request, env, ctx, deps, { type: 'usage', threshold, estimate: Number(row.requests), nowMs });
+}
+
+/**
+ * Counts this invocation towards today's estimate: one in USAGE_SAMPLE adds USAGE_SAMPLE, so
+ * the cost is one D1 write per 20 requests. Only while usage emails can be sent.
+ */
+function sampleUsage(request, env, ctx, deps) {
+  if (!env.DB || !ctx || typeof ctx.waitUntil !== 'function' || !emailConfig(env)) return;
+  if (deps.random() >= 1 / USAGE_SAMPLE) return;
+  ctx.waitUntil(recordUsage(request, env, ctx, deps).catch((err) => console.error('usage count failed', err)));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1117,7 +1341,7 @@ async function handleSubmit(request, env, ctx, deps) {
   await kv.put(`sha:${sha}`, id);
   await kv.put(`sub:${id}`, JSON.stringify(record), { metadata: summary });
   await bumpDailyCount(kv, counter);
-  announce(env, ctx, deps, discordMessage(record));
+  notifyOwner(request, env, ctx, deps, { type: 'submission', record });
   return json(201, { id });
 }
 
@@ -1164,14 +1388,14 @@ async function handleReport(request, env, ctx, deps) {
     throw new ApiError(503, 'queue_full', 'Too many reports are waiting right now. Please try again in a few days.');
   }
 
-  // 6. Store, count, announce.
+  // 6. Store, count, tell the owner.
   const id = generateId(nowMs);
   const receivedAt = new Date(nowMs).toISOString();
   const report = { id, receivedAt, slug, reason: body.reason, details };
   if (email !== undefined) report.contactEmail = email;
   await kv.put(`rep:${id}`, JSON.stringify(report), { metadata: { slug, reason: report.reason, receivedAt } });
   await bumpDailyCount(kv, counter);
-  announce(env, ctx, deps, discordReportMessage(report));
+  notifyOwner(request, env, ctx, deps, { type: 'report', report });
   return json(201, { id });
 }
 
@@ -1179,43 +1403,128 @@ async function handleReport(request, env, ctx, deps) {
 // /api/admin/submissions, /api/admin/bans, /api/admin/reports
 // ---------------------------------------------------------------------------------------------
 
-/** Throws unless the request carries the admin token. */
-async function requireAdmin(request, env) {
+// The admin host: when ADMIN_HOST is set, the admin page and the sign-in cookie exist only there
+// (the Bearer token, as review.py sends it, works on any host).
+
+function adminHost(env) {
+  const host = env.ADMIN_HOST;
+  return typeof host === 'string' && host.trim() !== '' ? host.trim().toLowerCase() : null;
+}
+
+function onAdminHost(env, url) {
+  const host = adminHost(env);
+  return host === null || url.hostname === host;
+}
+
+/** The ADMIN_TOKEN secret; 503 admin_disabled when it is missing or too short. */
+function adminToken(env) {
   const token = env.ADMIN_TOKEN;
   if (typeof token !== 'string' || token.length < ADMIN_TOKEN_MIN_LENGTH) {
     throw new ApiError(503, 'admin_disabled', 'Admin access is not configured on this deployment.');
   }
-  const header = request.headers.get('Authorization') || '';
-  const m = /^Bearer[ ]+(\S+)\s*$/.exec(header);
-  const presented = m ? m[1] : '';
-  // Always run the comparison, even for an empty token, so timing does not reveal which case failed.
-  const ok = await constantTimeEqual(presented, token);
-  if (!ok || !m) throw new ApiError(401, 'unauthorized', 'Missing or wrong admin token.', null, { 'WWW-Authenticate': 'Bearer' });
+  return token;
+}
+
+/** A sign-in cookie value that expires at `expiryMs`. */
+export async function sessionValue(token, expiryMs) {
+  return `${expiryMs}.${await hmacSha256Hex(token, `${SESSION_LABEL}:${expiryMs}`)}`;
+}
+
+/** True for a cookie value signed with `token` that has not expired (and is not from the future). */
+export async function isValidSession(value, token, nowMs) {
+  const m = SESSION_VALUE.exec(value || '');
+  if (!m) return false;
+  const expiry = Number(m[1]);
+  if (expiry <= nowMs || expiry > nowMs + SESSION_MAX_AGE_S * 1000) return false;
+  return constantTimeEqual(m[2], await hmacSha256Hex(token, `${SESSION_LABEL}:${expiry}`));
+}
+
+function readCookie(request, name) {
+  for (const part of (request.headers.get('Cookie') || '').split(';')) {
+    const eq = part.indexOf('=');
+    if (eq !== -1 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim();
+  }
+  return null;
+}
+
+/** Set-Cookie for the session (or, with value '' and maxAge 0, its removal). */
+function sessionCookie(url, value, maxAge) {
+  // Browsers refuse Secure cookies over plain http, which is only ever local development.
+  const secure = url.protocol === 'http:' && LOCAL_HOSTNAMES.has(url.hostname) ? '' : '; Secure';
+  return `${SESSION_COOKIE}=${value}; Path=/api/admin; Max-Age=${maxAge}; HttpOnly${secure}; SameSite=Strict`;
+}
+
+/**
+ * Throws unless the request carries the admin token as a Bearer header, or a valid sign-in
+ * cookie on the admin host. A cookie alone may change things only from the page's own origin.
+ */
+async function requireAdmin(request, env, deps) {
+  const token = adminToken(env);
+  const header = request.headers.get('Authorization');
+  if (header !== null) {
+    const m = /^Bearer[ ]+(\S+)\s*$/.exec(header);
+    // Always run the comparison, even for an empty token, so timing does not reveal which case failed.
+    const ok = await constantTimeEqual(m ? m[1] : '', token);
+    if (!ok || !m) throw unauthorized();
+    return;
+  }
+  const url = new URL(request.url);
+  const cookie = onAdminHost(env, url) ? readCookie(request, SESSION_COOKIE) : null;
+  if (cookie === null || !(await isValidSession(cookie, token, deps.now()))) throw unauthorized();
+  if (!SAFE_METHODS.has(request.method) && request.headers.get('Origin') !== url.origin) throw badOrigin();
 }
 
 /** The front of every admin route: the method, then the token, then storage. Returns the KV. */
-async function openAdmin(request, env, allow) {
+async function openAdmin(request, env, deps, allow) {
   if (!allow.split(', ').includes(request.method)) throw methodNotAllowed(allow);
-  await requireAdmin(request, env);
+  await requireAdmin(request, env, deps);
   const kv = env.SUBMISSIONS;
   if (!kv) throw new ApiError(503, 'storage_unavailable', 'Submission storage is not configured.');
   return kv;
 }
 
-/** rest: [] for the collection, [id], or [id, 'rom' | 'cover']. */
+/** GET: am I signed in (and can I publish)? POST { token }: sign in. DELETE: sign out. */
+async function handleAdminSession(request, env, deps, rest) {
+  if (rest.length !== 0) throw notFound();
+  const allow = 'GET, POST, DELETE';
+  if (!allow.split(', ').includes(request.method)) throw methodNotAllowed(allow);
+  const token = adminToken(env);
+  const url = new URL(request.url);
+  if (!onAdminHost(env, url)) throw notFound();
+  const signedIn = { signedIn: true, publishing: publishConfig(env) !== null };
+  if (request.method === 'GET') {
+    await requireAdmin(request, env, deps);
+    return json(200, signedIn);
+  }
+  if (request.headers.get('Origin') !== url.origin) throw badOrigin();
+  if (request.method === 'DELETE') {
+    return json(200, { signedIn: false }, { 'Set-Cookie': sessionCookie(url, '', 0) });
+  }
+  const body = await readJsonObject(request, SESSION_BODY_MAX, ['token']);
+  // Compared even when it is not text, so every wrong answer takes the same path.
+  if (!(await constantTimeEqual(typeof body.token === 'string' ? body.token : '', token))) {
+    throw unauthorized('That is not the admin token.');
+  }
+  const value = await sessionValue(token, deps.now() + SESSION_MAX_AGE_S * 1000);
+  return json(200, signedIn, { 'Set-Cookie': sessionCookie(url, value, SESSION_MAX_AGE_S) });
+}
+
+/** rest: [] for the collection, [id], or [id, 'rom' | 'cover' | 'publish']. */
 async function handleAdminSubmissions(request, env, deps, rest) {
   let allow;
   if (rest.length === 0) allow = 'GET';
   else if (rest.length === 1) allow = 'GET, DELETE';
   else if (rest.length === 2 && (rest[1] === 'rom' || rest[1] === 'cover')) allow = 'GET';
+  else if (rest.length === 2 && rest[1] === 'publish') allow = 'POST';
   else throw notFound();
-  const kv = await openAdmin(request, env, allow);
+  const kv = await openAdmin(request, env, deps, allow);
 
   if (rest.length === 0) return json(200, { submissions: await listSubmissions(kv) });
 
   const id = rest[0];
   if (!isValidId(id)) throw notFound(); // checked before any KV access
 
+  if (rest[1] === 'publish') return publishSubmission(request, env, deps, kv, id);
   if (rest.length === 2) {
     const kind = rest[1];
     const bytes = await kv.get(`${kind}:${id}`, { type: 'arrayBuffer' });
@@ -1239,7 +1548,7 @@ async function handleAdminBans(request, env, deps, rest) {
   if (rest.length === 0) allow = 'GET, POST';
   else if (rest.length === 1) allow = 'DELETE';
   else throw notFound();
-  const kv = await openAdmin(request, env, allow);
+  const kv = await openAdmin(request, env, deps, allow);
 
   if (rest.length === 1) {
     const sha = rest[0];
@@ -1265,7 +1574,7 @@ async function handleAdminReports(request, env, deps, rest) {
   if (rest.length === 0) allow = 'GET';
   else if (rest.length === 1) allow = 'GET, DELETE';
   else throw notFound();
-  const kv = await openAdmin(request, env, allow);
+  const kv = await openAdmin(request, env, deps, allow);
 
   if (rest.length === 0) return json(200, { reports: await listReports(kv) });
   const id = rest[0];
@@ -1277,6 +1586,360 @@ async function handleAdminReports(request, env, deps, rest) {
     return json(200, { deleted: true });
   }
   return jsonText(200, text);
+}
+
+// ---------------------------------------------------------------------------------------------
+// POST /api/admin/submissions/<id>/publish: approve a submission as one commit on GitHub.
+//
+// It must produce exactly what `tools/review.py approve` (which runs tools/add_game.py) writes:
+// site/games/<slug>/<slug>.gbc, site/games/<slug>/cover.png, and the entry inserted first in
+// site/games.json as text, every other byte unchanged. tests/admin-cases.json holds cases both
+// sides run. The deploy build runs tools/validate.py, so a bad catalog would stop every deploy.
+// ---------------------------------------------------------------------------------------------
+
+/** 'Star Hopper: Deluxe!' -> 'star-hopper-deluxe', as tools/add_game.py `slugify`. */
+export function slugify(title) {
+  const trimDashes = (s) => s.replace(/^-+|-+$/g, '');
+  let s = trimDashes(title.normalize('NFKD').replace(/[^\x00-\x7F]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+  if (s.length > SLUG_MAX) {
+    s = s.slice(0, SLUG_MAX);
+    if (s.includes('-')) s = s.slice(0, s.lastIndexOf('-'));
+    s = trimDashes(s);
+  }
+  return s;
+}
+
+/** A stored record back as upload-form fields, so the upload rules can run again (review.py too). */
+function recordMeta(record) {
+  const creator = record.creator && typeof record.creator === 'object' ? record.creator : {};
+  return {
+    title: record.title, description: record.description, creatorName: creator.name, creatorUrl: creator.url,
+    tags: record.tags, sourceUrl: record.sourceUrl, license: record.license, concept: record.concept,
+    verifiedOnChromatic: record.verifiedOnChromatic, contactEmail: record.contactEmail, confirmOriginal: true,
+  };
+}
+
+/** The catalog entry, keys in tools/add_game.py `build_entry` order. The contact email stays out. */
+export function catalogEntry(meta, slug, addedAt, rom) {
+  const entry = {
+    slug,
+    title: meta.title,
+    description: meta.description,
+    creator: meta.creatorUrl ? { name: meta.creatorName, url: meta.creatorUrl } : { name: meta.creatorName },
+    tags: meta.tags,
+    addedAt,
+    rom: { path: `games/${slug}/${slug}.gbc`, sizeBytes: rom.sizeBytes, sha256: rom.sha256, cgb: rom.cgb },
+    cover: `games/${slug}/cover.png`,
+  };
+  if (meta.sourceUrl) entry.sourceUrl = meta.sourceUrl;
+  if (meta.license) entry.license = meta.license;
+  entry.verifiedOnChromatic = meta.verifiedOnChromatic === true;
+  if (meta.concept) entry.concept = meta.concept;
+  return entry;
+}
+
+// games.json is edited as text, as tools/catalog.py does: find the "games" array, insert the new
+// entry before the first element in the house format, and prove the result parses to exactly
+// the old catalog with the entry added.
+
+class CatalogShapeError extends Error {}
+
+const skipWs = (text, i) => {
+  while (i < text.length && ' \t\r\n'.includes(text[i])) i++;
+  return i;
+};
+
+function skipString(text, i) {
+  for (i += 1; i < text.length; i++) {
+    if (text[i] === '\\') i++;
+    else if (text[i] === '"') return i + 1;
+  }
+  throw new CatalogShapeError('unterminated string');
+}
+
+function skipValue(text, i) {
+  if (text[i] === '"') return skipString(text, i);
+  if (text[i] === '{' || text[i] === '[') {
+    let depth = 0;
+    while (i < text.length) {
+      const c = text[i];
+      if (c === '"') { i = skipString(text, i); continue; }
+      if (c === '{' || c === '[') depth++;
+      else if ((c === '}' || c === ']') && --depth === 0) return i + 1;
+      i++;
+    }
+    throw new CatalogShapeError('unbalanced brackets');
+  }
+  while (i < text.length && !',}] \t\r\n'.includes(text[i])) i++;
+  return i;
+}
+
+/** { open, close, elements: [[start, end]] } of the top-level "games" array, as catalog.py. */
+export function locateGamesArray(text) {
+  let i = skipWs(text, 0);
+  if (text[i] !== '{') throw new CatalogShapeError('not a JSON object');
+  i++;
+  for (;;) {
+    i = skipWs(text, i);
+    if (i >= text.length || text[i] === '}') throw new CatalogShapeError('no top-level "games" array');
+    if (text[i] === ',') { i++; continue; }
+    if (text[i] !== '"') throw new CatalogShapeError('unexpected character');
+    const keyEnd = skipString(text, i);
+    const key = JSON.parse(text.slice(i, keyEnd));
+    i = skipWs(text, keyEnd);
+    if (text[i] !== ':') throw new CatalogShapeError("expected ':'");
+    i = skipWs(text, i + 1);
+    if (key === 'games') {
+      if (text[i] !== '[') throw new CatalogShapeError('"games" is not an array');
+      const open = i;
+      const elements = [];
+      for (i += 1; ;) {
+        i = skipWs(text, i);
+        if (i >= text.length) throw new CatalogShapeError('unterminated "games" array');
+        if (text[i] === ']') return { open, close: i, elements };
+        if (text[i] === ',') { i++; continue; }
+        const end = skipValue(text, i);
+        elements.push([i, end]);
+        i = end;
+      }
+    }
+    i = skipValue(text, i);
+  }
+}
+
+function inlineJson(value) {
+  if (Array.isArray(value)) return `[${value.map(inlineJson).join(', ')}]`;
+  if (value !== null && typeof value === 'object') {
+    const items = Object.entries(value);
+    return items.length ? `{ ${items.map(([k, v]) => `${JSON.stringify(k)}: ${inlineJson(v)}`).join(', ')} }` : '{}';
+  }
+  return JSON.stringify(value);
+}
+
+const INLINE_KEYS = new Set(['creator', 'tags']);
+
+/** An entry in the seeded style: 2-space nesting, `creator` and `tags` on one line. */
+function formatEntry(entry, indent) {
+  const pad = ' '.repeat(indent);
+  const items = Object.entries(entry);
+  const lines = ['{'];
+  items.forEach(([k, v], n) => {
+    const comma = n < items.length - 1 ? ',' : '';
+    if (v !== null && typeof v === 'object' && !Array.isArray(v) && !INLINE_KEYS.has(k)) {
+      const sub = Object.entries(v);
+      lines.push(`${pad}  ${JSON.stringify(k)}: {`);
+      sub.forEach(([sk, sv], m) => lines.push(`${pad}    ${JSON.stringify(sk)}: ${inlineJson(sv)}${m < sub.length - 1 ? ',' : ''}`));
+      lines.push(`${pad}  }${comma}`);
+    } else {
+      lines.push(`${pad}  ${JSON.stringify(k)}: ${inlineJson(v)}${comma}`);
+    }
+  });
+  lines.push(`${pad}}`);
+  return lines.join('\n');
+}
+
+/** Catalog text with `entry` first in "games" and every other byte as it was. */
+export function insertFirstEntry(text, entry) {
+  const { open, close, elements } = locateGamesArray(text);
+  let out;
+  if (elements.length) {
+    const first = elements[0][0];
+    const lineStart = text.lastIndexOf('\n', first - 1) + 1;
+    const indent = text.slice(lineStart, first).trim() === '' ? first - lineStart : 4;
+    out = text.slice(0, first) + formatEntry(entry, indent) + ',' + text.slice(open + 1, first) + text.slice(first);
+  } else {
+    const lineStart = text.lastIndexOf('\n', open - 1) + 1;
+    const lead = text.slice(lineStart, open);
+    const base = lead.length - lead.trimStart().length;
+    out = `${text.slice(0, open + 1)}\n${' '.repeat(base + 2)}${formatEntry(entry, base + 2)}\n${' '.repeat(base)}${text.slice(close)}`;
+  }
+  const before = JSON.parse(text);
+  const want = JSON.stringify({ ...before, games: [entry, ...before.games] });
+  if (JSON.stringify(JSON.parse(out)) !== want) throw new CatalogShapeError('the edit did not produce the intended catalog');
+  return out;
+}
+
+// A 2 MiB ROM must encode inside the ~10 ms CPU budget. Native Uint8Array#toBase64 takes well
+// under a millisecond; where it is missing, chunks of a multiple of 3 bytes (which join without
+// padding in between) go through native btoa, which is close to the budget on its own.
+const BASE64_CHUNK = 3 * 8192;
+
+export function bytesToBase64(bytes) {
+  if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
+  return chunkedBase64(bytes);
+}
+
+export function chunkedBase64(bytes) {
+  const parts = [];
+  for (let i = 0; i < bytes.length; i += BASE64_CHUNK) {
+    parts.push(btoa(String.fromCharCode.apply(null, bytes.subarray(i, i + BASE64_CHUNK))));
+  }
+  return parts.join('');
+}
+
+/** { token, repo, branch } when publishing is set up, else null. */
+function publishConfig(env) {
+  const { GITHUB_TOKEN: token, GITHUB_REPO: repo } = env;
+  const branch = typeof env.GITHUB_BRANCH === 'string' && env.GITHUB_BRANCH.trim() !== '' ? env.GITHUB_BRANCH.trim() : 'main';
+  if (typeof token !== 'string' || token === '' || typeof repo !== 'string' || !GITHUB_REPO_PATTERN.test(repo.trim())) return null;
+  if (!GITHUB_BRANCH_PATTERN.test(branch) || branch.includes('..')) return null;
+  return { token, repo: repo.trim(), branch };
+}
+
+/** A GitHub failure in words that name what to check; never the token or GitHub's own text. */
+function githubError(status, step, config) {
+  const where = `${config.repo} (branch ${config.branch})`;
+  if (status === 401) return publishFailed(`GitHub did not accept GITHUB_TOKEN while ${step}. Check that the token is current and not expired.`);
+  if (status === 403) return publishFailed(`GitHub refused access while ${step} in ${where}. Check that GITHUB_TOKEN has Contents read and write access to that repository and that the branch is not protected against it.`);
+  if (status === 404) return publishFailed(`GitHub could not find what it needed while ${step}. Check GITHUB_REPO and GITHUB_BRANCH (now ${where}) and that GITHUB_TOKEN can see that repository.`);
+  return publishFailed(`GitHub answered ${status} while ${step}. Nothing was published; try again in a minute.`);
+}
+
+/**
+ * One GitHub REST call, returning the parsed JSON (or the text, for `raw` file reads). `missing`
+ * makes a 404 return null; `conflict` makes 409 and 422 a 409 publish_conflict.
+ */
+async function github(deps, config, step, method, path, { body, raw = false, missing = false, conflict = false } = {}) {
+  const headers = {
+    Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
+    Authorization: `Bearer ${config.token}`,
+    'User-Agent': 'brew-retro-admin',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  let res;
+  try {
+    res = await deps.fetch(`${GITHUB_API}/repos/${config.repo}${path}`, {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (err) {
+    console.error('GitHub request failed', step, err);
+    throw publishFailed(`Could not reach GitHub while ${step}. Nothing was published; try again in a minute.`);
+  }
+  if (res.ok) return raw ? res.text() : res.json();
+  if (missing && res.status === 404) return null;
+  if (conflict && (res.status === 409 || res.status === 422)) {
+    throw new ApiError(409, 'publish_conflict', `Someone else changed ${config.branch} while this was being published. Nothing was published; press Approve & publish again.`);
+  }
+  throw githubError(res.status, step, config);
+}
+
+/** The optional { slug, addedAt } body; an empty POST is the same as {}. */
+async function readPublishBody(request, nowMs) {
+  const hasBody = request.headers.get('Content-Type') !== null || !['0', null].includes(request.headers.get('Content-Length'));
+  const body = hasBody ? await readJsonObject(request, PUBLISH_BODY_MAX, ['slug', 'addedAt']) : {};
+  if (body.slug !== undefined && !isValidSlug(body.slug)) {
+    throw badBody(`The URL name must be lowercase letters, digits and single hyphens, at most ${SLUG_MAX} characters.`, 'slug');
+  }
+  const addedAt = body.addedAt === undefined ? utcDay(nowMs) : body.addedAt;
+  // A real date from year 1, as tools/validate.py accepts.
+  if (typeof addedAt !== 'string' || !DATE_PATTERN.test(addedAt) || addedAt < '0001-01-01'
+    || utcDay(Date.parse(`${addedAt}T00:00:00Z`) || 0) !== addedAt) {
+    throw badBody('addedAt must be a real date as YYYY-MM-DD.', 'addedAt');
+  }
+  return { slug: body.slug, addedAt };
+}
+
+// review.py re-applies the upload rules without the word lists; so does publishing.
+const NO_WORDS = buildWordFilter({ blocked: [], flagged: [], commercial: [] });
+
+/**
+ * The submission, re-checked as review.py does before approving: the ROM matches its record, and
+ * the ROM, cover and text still pass the upload rules (the word lists aside: a person has read
+ * the text by now). Returns { record, meta, rom, romBytes, coverBytes }.
+ */
+async function loadPublishable(kv, id) {
+  const [text, romBuf, coverBuf] = await Promise.all([
+    kv.get(`sub:${id}`), kv.get(`rom:${id}`, { type: 'arrayBuffer' }), kv.get(`cover:${id}`, { type: 'arrayBuffer' }),
+  ]);
+  if (text === null || romBuf === null || coverBuf === null) throw notFound();
+  const unfit = (why) => new ApiError(422, 'invalid_submission', `This submission can't be published: ${why}`);
+  const record = JSON.parse(text);
+  const romBytes = new Uint8Array(romBuf);
+  const coverBytes = new Uint8Array(coverBuf);
+  const sha = await sha256Hex(romBytes);
+  if (!record.rom || record.rom.sha256 !== sha || record.rom.sizeBytes !== romBytes.length) throw unfit('the stored ROM does not match its record.');
+  const romCheck = validateRomBytes(romBytes);
+  if (!romCheck.ok) throw unfit(romCheck.message);
+  const coverCheck = validateCoverBytes(coverBytes);
+  if (!coverCheck.ok) throw unfit(coverCheck.message);
+  let meta;
+  try {
+    meta = validateMeta(recordMeta(record), NO_WORDS);
+  } catch (err) {
+    if (err instanceof ApiError) throw unfit(`${err.field}: ${err.message}`);
+    throw err;
+  }
+  return { record, meta, rom: { sizeBytes: romBytes.length, sha256: sha, cgb: romCheck.cgb }, romBytes, coverBytes };
+}
+
+async function publishSubmission(request, env, deps, kv, id) {
+  const config = publishConfig(env);
+  if (!config) {
+    throw new ApiError(503, 'publish_disabled', "Publishing isn't set up on this deployment: set GITHUB_TOKEN and GITHUB_REPO (and GITHUB_BRANCH if it isn't main).");
+  }
+  const { slug: chosen, addedAt } = await readPublishBody(request, deps.now());
+  const sub = await loadPublishable(kv, id);
+  const slug = chosen !== undefined ? chosen : slugify(sub.meta.title);
+  if (!slug) throw badBody("Couldn't make a URL name from this title; enter one.", 'slug');
+
+  const head = (await github(deps, config, 'reading the branch', 'GET', `/git/ref/heads/${config.branch}`)).object.sha;
+  const baseTree = (await github(deps, config, 'reading the latest commit', 'GET', `/git/commits/${head}`)).tree.sha;
+  // From the commit, not env.ASSETS: the deployed copy can be older than the branch.
+  const catalogText = await github(deps, config, 'reading games.json', 'GET', `/contents/${SITE_DIR_IN_REPO}/games.json?ref=${head}`, { raw: true });
+  let games;
+  try {
+    games = JSON.parse(catalogText).games;
+    if (!Array.isArray(games)) throw new CatalogShapeError('no "games" array');
+  } catch (_) {
+    throw publishFailed(`${SITE_DIR_IN_REPO}/games.json on ${config.branch} is not a valid catalog; fix it in the repository first.`);
+  }
+
+  // A retry after a publish whose commit landed but whose clean-up did not: finish the clean-up.
+  const live = games.find((g) => g && g.rom && g.rom.sha256 === sub.rom.sha256);
+  if (live) {
+    await deleteSubmission(kv, id);
+    return json(200, { published: true, slug: live.slug, commit: head, alreadyPublished: true });
+  }
+  const folder = `${SITE_DIR_IN_REPO}/games/${slug}`;
+  if (games.some((g) => g && g.slug === slug)
+    || (await github(deps, config, 'checking the game folder', 'GET', `/contents/${folder}?ref=${head}`, { missing: true })) !== null) {
+    throw new ApiError(409, 'slug_taken', `The URL name "${slug}" is already used in the catalog; choose another.`, 'slug');
+  }
+
+  const entry = catalogEntry(sub.meta, slug, addedAt, sub.rom);
+  let catalog;
+  try {
+    catalog = insertFirstEntry(catalogText, entry);
+  } catch (err) {
+    if (!(err instanceof CatalogShapeError) && !(err instanceof SyntaxError)) throw err;
+    throw publishFailed(`${SITE_DIR_IN_REPO}/games.json on ${config.branch} could not be edited safely (${err.message}); add this game with review.py instead.`);
+  }
+  const blob = (bytes) => github(deps, config, 'uploading the files', 'POST', '/git/blobs', { body: { content: bytesToBase64(bytes), encoding: 'base64' } });
+  const [romBlob, coverBlob] = await Promise.all([blob(sub.romBytes), blob(sub.coverBytes)]);
+  const file = (path, extra) => ({ path, mode: '100644', type: 'blob', ...extra });
+  const tree = await github(deps, config, 'writing the files', 'POST', '/git/trees', {
+    body: {
+      base_tree: baseTree,
+      tree: [
+        file(`${folder}/${slug}.gbc`, { sha: romBlob.sha }),
+        file(`${folder}/cover.png`, { sha: coverBlob.sha }),
+        file(`${SITE_DIR_IN_REPO}/games.json`, { content: catalog }),
+      ],
+    },
+  });
+  const commit = await github(deps, config, 'making the commit', 'POST', '/git/commits', {
+    body: {
+      message: `Add ${entry.title} by ${entry.creator.name}\n\nPublished from the Brew Retro admin page (submission ${id}).`,
+      tree: tree.sha,
+      parents: [head],
+    },
+  });
+  await github(deps, config, 'moving the branch', 'PATCH', `/git/refs/heads/${config.branch}`, { body: { sha: commit.sha, force: false }, conflict: true });
+
+  // Only now, as review.py approve: the game is in the repository, so the submission goes.
+  await deleteSubmission(kv, id);
+  return json(200, { published: true, slug, commit: commit.sha, alreadyPublished: false });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1377,16 +2040,25 @@ async function handleStats(request, env, ctx, deps) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Static assets
+// The admin page: static files, served only on ADMIN_HOST when it is set
 // ---------------------------------------------------------------------------------------------
 
-/** ROMs, covers and the emulator get a one-day Cache-Control; everything else passes untouched. */
-async function serveAsset(request, env, pathname) {
+const isAdminPagePath = (path) => path === '/admin' || path.startsWith('/admin/');
+
+// A path that never exists, so ASSETS answers with the site's own 404 page as for any other
+// missing file (asking for /404.html directly would only be redirected to /404).
+const MISSING_PATH = '/admin-is-not-here';
+
+async function serveAdminPage(request, env, url) {
+  if (!onAdminHost(env, url)) {
+    const missing = await env.ASSETS.fetch(new Request(new URL(MISSING_PATH, url)));
+    return new Response(missing.body, { status: 404, headers: missing.headers });
+  }
   const res = await env.ASSETS.fetch(request);
-  const longCache = pathname.startsWith('/vendor/') || pathname.startsWith('/games/');
-  if (!longCache || !CACHEABLE_ASSET_STATUS.has(res.status)) return res;
   const out = new Response(res.body, res);
-  out.headers.set('Cache-Control', ASSET_CACHE_CONTROL);
+  out.headers.set('X-Robots-Tag', 'noindex');
+  out.headers.set('Content-Security-Policy', "frame-ancestors 'none'");
+  out.headers.set('Referrer-Policy', 'no-referrer');
   return out;
 }
 
@@ -1403,6 +2075,7 @@ const PUBLIC_ROUTES = {
 };
 const ADMIN_PREFIX = '/api/admin/';
 const ADMIN_ROUTES = {
+  session: handleAdminSession,
   submissions: handleAdminSubmissions,
   bans: handleAdminBans,
   reports: handleAdminReports,
@@ -1443,13 +2116,14 @@ function isWorkerSourcePath(pathname) {
 }
 
 /**
- * The real entry point, with injectable dependencies for tests: the clock, outbound fetch, the
- * cache, and `wordLists` ({ blocked, flagged, commercial, allowed }), a test-only stand-in for the real
- * moderation lists so tests never need to spell out offensive words.
+ * The real entry point, with injectable dependencies for tests: the clock, randomness (the usage
+ * sample), outbound fetch, the cache, and `wordLists` ({ blocked, flagged, commercial, allowed }),
+ * a test-only stand-in for the real moderation lists so tests never need to spell out offensive words.
  */
 export async function handle(request, env, ctx, deps = {}) {
   const d = {
     now: deps.now || (() => Date.now()),
+    random: deps.random || Math.random,
     fetch: deps.fetch || ((...args) => fetch(...args)),
     cache: deps.cache, // undefined -> caches.default in the Workers runtime; null -> no cache
     words: deps.wordLists ? buildWordFilter(deps.wordLists) : WORD_FILTER,
@@ -1461,6 +2135,7 @@ export async function handle(request, env, ctx, deps = {}) {
     return new ApiError(400, 'invalid_field', 'Bad request URL.').toResponse();
   }
   const path = url.pathname;
+  sampleUsage(request, env, ctx, d);
 
   if (isWorkerSourcePath(path)) {
     return new Response('Not found', {
@@ -1468,7 +2143,9 @@ export async function handle(request, env, ctx, deps = {}) {
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
     });
   }
-  if (!path.startsWith('/api/')) return serveAsset(request, env, path);
+  if (isAdminPagePath(path)) return serveAdminPage(request, env, url);
+  // _routes.json keeps other static paths away from this worker; should one arrive, pass it on.
+  if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
 
   try {
     return await routeApi(request, env, ctx, d, path);

@@ -1,0 +1,747 @@
+{
+  "about": "Shared admin cases. tests/worker/publish.test.js runs them against site/_worker.js (publishing through a fake GitHub) and tests/test_publish.py against tools/add_game.py (as review.py approve uses it) and the local API, so the copies cannot drift. Expected values were made by the Python tools. ROMs are built from their spec the same way on both sides (tests/worker/harness.js makeRom): zero bytes, the Nintendo logo, the title at 0x134, the CGB flag, the size code, the header checksum, and the seed as 4 little-endian bytes at 0x150; sha256 proves both built the same bytes. Catalogs and catalogAfter are lists of lines, joined with \\n. The session vector is a sign-in cookie value for that token and expiry.",
+  "session": {
+    "token": "test-admin-token-0123456789",
+    "expiryMs": 1763676600000,
+    "value": "1763676600000.3c19fde9ed4f5c111f2e06a9071d7b1c90e88f1d456b86d66dda50bccff4e84d"
+  },
+  "cover": "iVBORw0KGgoAAAANSUhEUgAAAKAAAACQCAIAAAAA1/fXAAABtklEQVR42u3RoW3FMABAwY7TITJE8MfGxcbFxsUeIgN2hzxk6aTb4L6+P/u1K7iDEcxgBTt4gi/BggULFixYsGDBggULFixYsGDBggULFixYsGDBggULFixY8JHBf69dwR2MYAYr2METCBYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYLPDF6vXcEdjGAGK9jBEwgWLFiwYMGCBQsWLFiwYMGCBQsWLFiwYMGCBQsWLFiwYMGCzwz+fe0K7mAEM1jBDp5AsGDBggULFixYsGDBggULFixYsGDBggULFixYsGDBggULFnxm8HztCu5gBDNYwQ6eQLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxZ8ZvDPa1dwByOYwQp28ASCBQsWLFiwYMGCBQsWLFiwYMGCBQsWLFiwYMGCBQsWLFiw4DODx2tXcAcjmMEKdvAEggULFixYsGDBggULFixYsGDBggULFixYsGDBggULFixYsOAzgz+vXcEdjGAGK9jBEwgWLFiwYMGCBQsWLFiwYMGCBQsWLFiwYMGCBQsWLFiwYMGCDwz+B3EkSK+jgwrkAAAAAElFTkSuQmCC",
+  "roms": {
+    "old": {
+      "size": 32768,
+      "cgb": 192,
+      "title": "OLDGAME",
+      "seed": 7001,
+      "sha256": "24e9330a818f9d26711f9ff9e0580800fc1eea9127cbccb38cd8536f74c9645c"
+    },
+    "hopper": {
+      "size": 65536,
+      "cgb": 128,
+      "title": "HOPPER",
+      "seed": 7002,
+      "sha256": "d5d36e5ee431691e0510c4f3ff332cca6f802c5285fb78fa11e589230f205ff2"
+    },
+    "cafe": {
+      "size": 32768,
+      "cgb": 192,
+      "title": "CAFE",
+      "seed": 7003,
+      "sha256": "d9a945a7aa1144845fa74c46fb2985517c6f359ed546a2763371113daafbf7b0"
+    },
+    "robot": {
+      "size": 131072,
+      "cgb": 192,
+      "title": "ROBOT",
+      "seed": 7004,
+      "sha256": "94043459a2305d5f7b8afdd67448a5a7de3d98c37d3024803945b217fa234ed3"
+    },
+    "other": {
+      "size": 32768,
+      "cgb": 128,
+      "title": "OTHER",
+      "seed": 7005,
+      "sha256": "b3f8697860e40dcd18c7d66da569186f2d99520e4b5564a669753e947821e664"
+    }
+  },
+  "catalogs": {
+    "one": [
+      "{",
+      "  \"version\": 1,",
+      "  \"games\": [",
+      "    {",
+      "      \"slug\": \"old-game\",",
+      "      \"title\": \"Old Game\",",
+      "      \"description\": \"Already on the shelf.\",",
+      "      \"creator\": { \"name\": \"Shelf Keeper\", \"url\": \"https://example.com/keeper\" },",
+      "      \"tags\": [\"puzzle\"],",
+      "      \"addedAt\": \"2026-11-01\",",
+      "      \"rom\": {",
+      "        \"path\": \"games/old-game/old-game.gbc\",",
+      "        \"sizeBytes\": 32768,",
+      "        \"sha256\": \"24e9330a818f9d26711f9ff9e0580800fc1eea9127cbccb38cd8536f74c9645c\",",
+      "        \"cgb\": \"only\"",
+      "      },",
+      "      \"cover\": \"games/old-game/cover.png\",",
+      "      \"license\": \"MIT\",",
+      "      \"verifiedOnChromatic\": false",
+      "    }",
+      "  ]",
+      "}",
+      ""
+    ],
+    "empty": [
+      "{",
+      "  \"version\": 1,",
+      "  \"games\": []",
+      "}",
+      ""
+    ]
+  },
+  "oldGames": [
+    {
+      "slug": "old-game",
+      "rom": "old"
+    }
+  ],
+  "cases": [
+    {
+      "name": "every optional field, quotes and a line break",
+      "catalog": "one",
+      "rom": "hopper",
+      "body": {
+        "addedAt": "2026-11-14"
+      },
+      "record": {
+        "id": "mh1a2b3c-0000aaaa",
+        "receivedAt": "2026-11-13T21:00:00.000Z",
+        "title": "Star Hopper",
+        "description": "Hop between \"asteroids\".\nCollect every star — fast!",
+        "creator": {
+          "name": "Ada Example",
+          "url": "https://example.com/ada"
+        },
+        "tags": [
+          "arcade",
+          "platformer"
+        ],
+        "sourceUrl": "https://example.com/src",
+        "license": "MIT",
+        "concept": "A longer idea, with \\ a backslash.",
+        "verifiedOnChromatic": true,
+        "contactEmail": "private-person@example.com",
+        "rom": {
+          "sizeBytes": 65536,
+          "sha256": "d5d36e5ee431691e0510c4f3ff332cca6f802c5285fb78fa11e589230f205ff2",
+          "cgb": "enhanced",
+          "headerTitle": "HOPPER"
+        },
+        "cover": {
+          "sizeBytes": 495
+        },
+        "flags": [
+          {
+            "type": "contact_info",
+            "field": "description",
+            "note": "Looks like it contains an email address."
+          }
+        ]
+      },
+      "expect": {
+        "slug": "star-hopper",
+        "entry": {
+          "slug": "star-hopper",
+          "title": "Star Hopper",
+          "description": "Hop between \"asteroids\".\nCollect every star — fast!",
+          "creator": {
+            "name": "Ada Example",
+            "url": "https://example.com/ada"
+          },
+          "tags": [
+            "arcade",
+            "platformer"
+          ],
+          "addedAt": "2026-11-14",
+          "rom": {
+            "path": "games/star-hopper/star-hopper.gbc",
+            "sizeBytes": 65536,
+            "sha256": "d5d36e5ee431691e0510c4f3ff332cca6f802c5285fb78fa11e589230f205ff2",
+            "cgb": "enhanced"
+          },
+          "cover": "games/star-hopper/cover.png",
+          "sourceUrl": "https://example.com/src",
+          "license": "MIT",
+          "verifiedOnChromatic": true,
+          "concept": "A longer idea, with \\ a backslash."
+        },
+        "files": [
+          "site/games/star-hopper/star-hopper.gbc",
+          "site/games/star-hopper/cover.png",
+          "site/games.json"
+        ],
+        "catalogAfter": [
+          "{",
+          "  \"version\": 1,",
+          "  \"games\": [",
+          "    {",
+          "      \"slug\": \"star-hopper\",",
+          "      \"title\": \"Star Hopper\",",
+          "      \"description\": \"Hop between \\\"asteroids\\\".\\nCollect every star — fast!\",",
+          "      \"creator\": { \"name\": \"Ada Example\", \"url\": \"https://example.com/ada\" },",
+          "      \"tags\": [\"arcade\", \"platformer\"],",
+          "      \"addedAt\": \"2026-11-14\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/star-hopper/star-hopper.gbc\",",
+          "        \"sizeBytes\": 65536,",
+          "        \"sha256\": \"d5d36e5ee431691e0510c4f3ff332cca6f802c5285fb78fa11e589230f205ff2\",",
+          "        \"cgb\": \"enhanced\"",
+          "      },",
+          "      \"cover\": \"games/star-hopper/cover.png\",",
+          "      \"sourceUrl\": \"https://example.com/src\",",
+          "      \"license\": \"MIT\",",
+          "      \"verifiedOnChromatic\": true,",
+          "      \"concept\": \"A longer idea, with \\\\ a backslash.\"",
+          "    },",
+          "    {",
+          "      \"slug\": \"old-game\",",
+          "      \"title\": \"Old Game\",",
+          "      \"description\": \"Already on the shelf.\",",
+          "      \"creator\": { \"name\": \"Shelf Keeper\", \"url\": \"https://example.com/keeper\" },",
+          "      \"tags\": [\"puzzle\"],",
+          "      \"addedAt\": \"2026-11-01\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/old-game/old-game.gbc\",",
+          "        \"sizeBytes\": 32768,",
+          "        \"sha256\": \"24e9330a818f9d26711f9ff9e0580800fc1eea9127cbccb38cd8536f74c9645c\",",
+          "        \"cgb\": \"only\"",
+          "      },",
+          "      \"cover\": \"games/old-game/cover.png\",",
+          "      \"license\": \"MIT\",",
+          "      \"verifiedOnChromatic\": false",
+          "    }",
+          "  ]",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "only the required fields, an accented title",
+      "catalog": "one",
+      "rom": "cafe",
+      "body": {
+        "addedAt": "2026-01-02"
+      },
+      "record": {
+        "id": "mh1a2b3c-0000bbbb",
+        "receivedAt": "2026-11-13T21:00:00.000Z",
+        "title": "Café Señor Ünicode Quest",
+        "description": "Short.",
+        "creator": {
+          "name": "Zoë"
+        },
+        "tags": [
+          "other"
+        ],
+        "verifiedOnChromatic": false,
+        "contactEmail": "private-person@example.com",
+        "rom": {
+          "sizeBytes": 32768,
+          "sha256": "d9a945a7aa1144845fa74c46fb2985517c6f359ed546a2763371113daafbf7b0",
+          "cgb": "only",
+          "headerTitle": "CAFE"
+        },
+        "cover": {
+          "sizeBytes": 495
+        }
+      },
+      "expect": {
+        "slug": "cafe-senor-unicode-quest",
+        "entry": {
+          "slug": "cafe-senor-unicode-quest",
+          "title": "Café Señor Ünicode Quest",
+          "description": "Short.",
+          "creator": {
+            "name": "Zoë"
+          },
+          "tags": [
+            "other"
+          ],
+          "addedAt": "2026-01-02",
+          "rom": {
+            "path": "games/cafe-senor-unicode-quest/cafe-senor-unicode-quest.gbc",
+            "sizeBytes": 32768,
+            "sha256": "d9a945a7aa1144845fa74c46fb2985517c6f359ed546a2763371113daafbf7b0",
+            "cgb": "only"
+          },
+          "cover": "games/cafe-senor-unicode-quest/cover.png",
+          "verifiedOnChromatic": false
+        },
+        "files": [
+          "site/games/cafe-senor-unicode-quest/cafe-senor-unicode-quest.gbc",
+          "site/games/cafe-senor-unicode-quest/cover.png",
+          "site/games.json"
+        ],
+        "catalogAfter": [
+          "{",
+          "  \"version\": 1,",
+          "  \"games\": [",
+          "    {",
+          "      \"slug\": \"cafe-senor-unicode-quest\",",
+          "      \"title\": \"Café Señor Ünicode Quest\",",
+          "      \"description\": \"Short.\",",
+          "      \"creator\": { \"name\": \"Zoë\" },",
+          "      \"tags\": [\"other\"],",
+          "      \"addedAt\": \"2026-01-02\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/cafe-senor-unicode-quest/cafe-senor-unicode-quest.gbc\",",
+          "        \"sizeBytes\": 32768,",
+          "        \"sha256\": \"d9a945a7aa1144845fa74c46fb2985517c6f359ed546a2763371113daafbf7b0\",",
+          "        \"cgb\": \"only\"",
+          "      },",
+          "      \"cover\": \"games/cafe-senor-unicode-quest/cover.png\",",
+          "      \"verifiedOnChromatic\": false",
+          "    },",
+          "    {",
+          "      \"slug\": \"old-game\",",
+          "      \"title\": \"Old Game\",",
+          "      \"description\": \"Already on the shelf.\",",
+          "      \"creator\": { \"name\": \"Shelf Keeper\", \"url\": \"https://example.com/keeper\" },",
+          "      \"tags\": [\"puzzle\"],",
+          "      \"addedAt\": \"2026-11-01\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/old-game/old-game.gbc\",",
+          "        \"sizeBytes\": 32768,",
+          "        \"sha256\": \"24e9330a818f9d26711f9ff9e0580800fc1eea9127cbccb38cd8536f74c9645c\",",
+          "        \"cgb\": \"only\"",
+          "      },",
+          "      \"cover\": \"games/old-game/cover.png\",",
+          "      \"license\": \"MIT\",",
+          "      \"verifiedOnChromatic\": false",
+          "    }",
+          "  ]",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a long title is cut at a hyphen",
+      "catalog": "one",
+      "rom": "robot",
+      "body": {
+        "addedAt": "2026-11-14"
+      },
+      "record": {
+        "id": "mh1a2b3c-0000cccc",
+        "receivedAt": "2026-11-13T21:00:00.000Z",
+        "title": "The Extraordinarily Long Adventures Of A Tiny Robot Pal",
+        "description": "Long title.",
+        "creator": {
+          "name": "R. Obot",
+          "url": "https://example.com/r"
+        },
+        "tags": [
+          "rpg",
+          "adventure"
+        ],
+        "license": "CC-BY-4.0",
+        "verifiedOnChromatic": false,
+        "contactEmail": "private-person@example.com",
+        "rom": {
+          "sizeBytes": 131072,
+          "sha256": "94043459a2305d5f7b8afdd67448a5a7de3d98c37d3024803945b217fa234ed3",
+          "cgb": "only",
+          "headerTitle": "ROBOT"
+        },
+        "cover": {
+          "sizeBytes": 495
+        }
+      },
+      "expect": {
+        "slug": "the-extraordinarily-long-adventures-of-a-tiny",
+        "entry": {
+          "slug": "the-extraordinarily-long-adventures-of-a-tiny",
+          "title": "The Extraordinarily Long Adventures Of A Tiny Robot Pal",
+          "description": "Long title.",
+          "creator": {
+            "name": "R. Obot",
+            "url": "https://example.com/r"
+          },
+          "tags": [
+            "rpg",
+            "adventure"
+          ],
+          "addedAt": "2026-11-14",
+          "rom": {
+            "path": "games/the-extraordinarily-long-adventures-of-a-tiny/the-extraordinarily-long-adventures-of-a-tiny.gbc",
+            "sizeBytes": 131072,
+            "sha256": "94043459a2305d5f7b8afdd67448a5a7de3d98c37d3024803945b217fa234ed3",
+            "cgb": "only"
+          },
+          "cover": "games/the-extraordinarily-long-adventures-of-a-tiny/cover.png",
+          "license": "CC-BY-4.0",
+          "verifiedOnChromatic": false
+        },
+        "files": [
+          "site/games/the-extraordinarily-long-adventures-of-a-tiny/the-extraordinarily-long-adventures-of-a-tiny.gbc",
+          "site/games/the-extraordinarily-long-adventures-of-a-tiny/cover.png",
+          "site/games.json"
+        ],
+        "catalogAfter": [
+          "{",
+          "  \"version\": 1,",
+          "  \"games\": [",
+          "    {",
+          "      \"slug\": \"the-extraordinarily-long-adventures-of-a-tiny\",",
+          "      \"title\": \"The Extraordinarily Long Adventures Of A Tiny Robot Pal\",",
+          "      \"description\": \"Long title.\",",
+          "      \"creator\": { \"name\": \"R. Obot\", \"url\": \"https://example.com/r\" },",
+          "      \"tags\": [\"rpg\", \"adventure\"],",
+          "      \"addedAt\": \"2026-11-14\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/the-extraordinarily-long-adventures-of-a-tiny/the-extraordinarily-long-adventures-of-a-tiny.gbc\",",
+          "        \"sizeBytes\": 131072,",
+          "        \"sha256\": \"94043459a2305d5f7b8afdd67448a5a7de3d98c37d3024803945b217fa234ed3\",",
+          "        \"cgb\": \"only\"",
+          "      },",
+          "      \"cover\": \"games/the-extraordinarily-long-adventures-of-a-tiny/cover.png\",",
+          "      \"license\": \"CC-BY-4.0\",",
+          "      \"verifiedOnChromatic\": false",
+          "    },",
+          "    {",
+          "      \"slug\": \"old-game\",",
+          "      \"title\": \"Old Game\",",
+          "      \"description\": \"Already on the shelf.\",",
+          "      \"creator\": { \"name\": \"Shelf Keeper\", \"url\": \"https://example.com/keeper\" },",
+          "      \"tags\": [\"puzzle\"],",
+          "      \"addedAt\": \"2026-11-01\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/old-game/old-game.gbc\",",
+          "        \"sizeBytes\": 32768,",
+          "        \"sha256\": \"24e9330a818f9d26711f9ff9e0580800fc1eea9127cbccb38cd8536f74c9645c\",",
+          "        \"cgb\": \"only\"",
+          "      },",
+          "      \"cover\": \"games/old-game/cover.png\",",
+          "      \"license\": \"MIT\",",
+          "      \"verifiedOnChromatic\": false",
+          "    }",
+          "  ]",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a chosen slug",
+      "catalog": "one",
+      "rom": "other",
+      "body": {
+        "slug": "hopper-two",
+        "addedAt": "2026-11-14"
+      },
+      "record": {
+        "id": "mh1a2b3c-0000dddd",
+        "receivedAt": "2026-11-13T21:00:00.000Z",
+        "title": "Star Hopper",
+        "description": "Again.",
+        "creator": {
+          "name": "Ada Example"
+        },
+        "tags": [
+          "arcade"
+        ],
+        "verifiedOnChromatic": false,
+        "contactEmail": "private-person@example.com",
+        "rom": {
+          "sizeBytes": 32768,
+          "sha256": "b3f8697860e40dcd18c7d66da569186f2d99520e4b5564a669753e947821e664",
+          "cgb": "enhanced",
+          "headerTitle": "OTHER"
+        },
+        "cover": {
+          "sizeBytes": 495
+        }
+      },
+      "expect": {
+        "slug": "hopper-two",
+        "entry": {
+          "slug": "hopper-two",
+          "title": "Star Hopper",
+          "description": "Again.",
+          "creator": {
+            "name": "Ada Example"
+          },
+          "tags": [
+            "arcade"
+          ],
+          "addedAt": "2026-11-14",
+          "rom": {
+            "path": "games/hopper-two/hopper-two.gbc",
+            "sizeBytes": 32768,
+            "sha256": "b3f8697860e40dcd18c7d66da569186f2d99520e4b5564a669753e947821e664",
+            "cgb": "enhanced"
+          },
+          "cover": "games/hopper-two/cover.png",
+          "verifiedOnChromatic": false
+        },
+        "files": [
+          "site/games/hopper-two/hopper-two.gbc",
+          "site/games/hopper-two/cover.png",
+          "site/games.json"
+        ],
+        "catalogAfter": [
+          "{",
+          "  \"version\": 1,",
+          "  \"games\": [",
+          "    {",
+          "      \"slug\": \"hopper-two\",",
+          "      \"title\": \"Star Hopper\",",
+          "      \"description\": \"Again.\",",
+          "      \"creator\": { \"name\": \"Ada Example\" },",
+          "      \"tags\": [\"arcade\"],",
+          "      \"addedAt\": \"2026-11-14\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/hopper-two/hopper-two.gbc\",",
+          "        \"sizeBytes\": 32768,",
+          "        \"sha256\": \"b3f8697860e40dcd18c7d66da569186f2d99520e4b5564a669753e947821e664\",",
+          "        \"cgb\": \"enhanced\"",
+          "      },",
+          "      \"cover\": \"games/hopper-two/cover.png\",",
+          "      \"verifiedOnChromatic\": false",
+          "    },",
+          "    {",
+          "      \"slug\": \"old-game\",",
+          "      \"title\": \"Old Game\",",
+          "      \"description\": \"Already on the shelf.\",",
+          "      \"creator\": { \"name\": \"Shelf Keeper\", \"url\": \"https://example.com/keeper\" },",
+          "      \"tags\": [\"puzzle\"],",
+          "      \"addedAt\": \"2026-11-01\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/old-game/old-game.gbc\",",
+          "        \"sizeBytes\": 32768,",
+          "        \"sha256\": \"24e9330a818f9d26711f9ff9e0580800fc1eea9127cbccb38cd8536f74c9645c\",",
+          "        \"cgb\": \"only\"",
+          "      },",
+          "      \"cover\": \"games/old-game/cover.png\",",
+          "      \"license\": \"MIT\",",
+          "      \"verifiedOnChromatic\": false",
+          "    }",
+          "  ]",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "into an empty catalog",
+      "catalog": "empty",
+      "rom": "cafe",
+      "body": {
+        "addedAt": "2026-11-14"
+      },
+      "record": {
+        "id": "mh1a2b3c-0000eeee",
+        "receivedAt": "2026-11-13T21:00:00.000Z",
+        "title": "First Game",
+        "description": "The very first.",
+        "creator": {
+          "name": "Ada"
+        },
+        "tags": [
+          "puzzle"
+        ],
+        "concept": "Line one\nline two",
+        "verifiedOnChromatic": false,
+        "contactEmail": "private-person@example.com",
+        "rom": {
+          "sizeBytes": 32768,
+          "sha256": "d9a945a7aa1144845fa74c46fb2985517c6f359ed546a2763371113daafbf7b0",
+          "cgb": "only",
+          "headerTitle": "CAFE"
+        },
+        "cover": {
+          "sizeBytes": 495
+        }
+      },
+      "expect": {
+        "slug": "first-game",
+        "entry": {
+          "slug": "first-game",
+          "title": "First Game",
+          "description": "The very first.",
+          "creator": {
+            "name": "Ada"
+          },
+          "tags": [
+            "puzzle"
+          ],
+          "addedAt": "2026-11-14",
+          "rom": {
+            "path": "games/first-game/first-game.gbc",
+            "sizeBytes": 32768,
+            "sha256": "d9a945a7aa1144845fa74c46fb2985517c6f359ed546a2763371113daafbf7b0",
+            "cgb": "only"
+          },
+          "cover": "games/first-game/cover.png",
+          "verifiedOnChromatic": false,
+          "concept": "Line one\nline two"
+        },
+        "files": [
+          "site/games/first-game/first-game.gbc",
+          "site/games/first-game/cover.png",
+          "site/games.json"
+        ],
+        "catalogAfter": [
+          "{",
+          "  \"version\": 1,",
+          "  \"games\": [",
+          "    {",
+          "      \"slug\": \"first-game\",",
+          "      \"title\": \"First Game\",",
+          "      \"description\": \"The very first.\",",
+          "      \"creator\": { \"name\": \"Ada\" },",
+          "      \"tags\": [\"puzzle\"],",
+          "      \"addedAt\": \"2026-11-14\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/first-game/first-game.gbc\",",
+          "        \"sizeBytes\": 32768,",
+          "        \"sha256\": \"d9a945a7aa1144845fa74c46fb2985517c6f359ed546a2763371113daafbf7b0\",",
+          "        \"cgb\": \"only\"",
+          "      },",
+          "      \"cover\": \"games/first-game/cover.png\",",
+          "      \"verifiedOnChromatic\": false,",
+          "      \"concept\": \"Line one\\nline two\"",
+          "    }",
+          "  ]",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "the title's slug is taken",
+      "catalog": "one",
+      "rom": "other",
+      "body": {
+        "addedAt": "2026-11-14"
+      },
+      "record": {
+        "id": "mh1a2b3c-0000ffff",
+        "receivedAt": "2026-11-13T21:00:00.000Z",
+        "title": "Old Game!",
+        "description": "Clash.",
+        "creator": {
+          "name": "Ada"
+        },
+        "tags": [
+          "arcade"
+        ],
+        "verifiedOnChromatic": false,
+        "contactEmail": "private-person@example.com",
+        "rom": {
+          "sizeBytes": 32768,
+          "sha256": "b3f8697860e40dcd18c7d66da569186f2d99520e4b5564a669753e947821e664",
+          "cgb": "enhanced",
+          "headerTitle": "OTHER"
+        },
+        "cover": {
+          "sizeBytes": 495
+        }
+      },
+      "error": {
+        "status": 409,
+        "code": "slug_taken",
+        "field": "slug"
+      }
+    },
+    {
+      "name": "a chosen slug of the wrong shape",
+      "catalog": "one",
+      "rom": "other",
+      "body": {
+        "slug": "Bad Slug",
+        "addedAt": "2026-11-14"
+      },
+      "record": {
+        "id": "mh1a2b3c-00001111",
+        "receivedAt": "2026-11-13T21:00:00.000Z",
+        "title": "Fine",
+        "description": "Fine.",
+        "creator": {
+          "name": "Ada"
+        },
+        "tags": [
+          "arcade"
+        ],
+        "verifiedOnChromatic": false,
+        "contactEmail": "private-person@example.com",
+        "rom": {
+          "sizeBytes": 32768,
+          "sha256": "b3f8697860e40dcd18c7d66da569186f2d99520e4b5564a669753e947821e664",
+          "cgb": "enhanced",
+          "headerTitle": "OTHER"
+        },
+        "cover": {
+          "sizeBytes": 495
+        }
+      },
+      "error": {
+        "status": 400,
+        "code": "invalid_field",
+        "field": "slug"
+      }
+    },
+    {
+      "name": "no slug can be made from the title",
+      "catalog": "one",
+      "rom": "other",
+      "body": {
+        "addedAt": "2026-11-14"
+      },
+      "record": {
+        "id": "mh1a2b3c-00002222",
+        "receivedAt": "2026-11-13T21:00:00.000Z",
+        "title": "★★★",
+        "description": "Stars.",
+        "creator": {
+          "name": "Ada"
+        },
+        "tags": [
+          "arcade"
+        ],
+        "verifiedOnChromatic": false,
+        "contactEmail": "private-person@example.com",
+        "rom": {
+          "sizeBytes": 32768,
+          "sha256": "b3f8697860e40dcd18c7d66da569186f2d99520e4b5564a669753e947821e664",
+          "cgb": "enhanced",
+          "headerTitle": "OTHER"
+        },
+        "cover": {
+          "sizeBytes": 495
+        }
+      },
+      "error": {
+        "status": 400,
+        "code": "invalid_field",
+        "field": "slug"
+      }
+    },
+    {
+      "name": "not a real date",
+      "catalog": "one",
+      "rom": "other",
+      "body": {
+        "addedAt": "2026-02-30"
+      },
+      "record": {
+        "id": "mh1a2b3c-00003333",
+        "receivedAt": "2026-11-13T21:00:00.000Z",
+        "title": "Fine",
+        "description": "Fine.",
+        "creator": {
+          "name": "Ada"
+        },
+        "tags": [
+          "arcade"
+        ],
+        "verifiedOnChromatic": false,
+        "contactEmail": "private-person@example.com",
+        "rom": {
+          "sizeBytes": 32768,
+          "sha256": "b3f8697860e40dcd18c7d66da569186f2d99520e4b5564a669753e947821e664",
+          "cgb": "enhanced",
+          "headerTitle": "OTHER"
+        },
+        "cover": {
+          "sizeBytes": 495
+        }
+      },
+      "error": {
+        "status": 400,
+        "code": "invalid_field",
+        "field": "addedAt"
+      }
+    }
+  ]
+}

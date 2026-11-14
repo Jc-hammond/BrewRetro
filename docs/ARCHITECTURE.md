@@ -1,14 +1,20 @@
 # Brew Retro architecture
 
 How the system works today. The code is the source of truth; this file says where to look.
-The three build briefs in [`specs/`](specs/) are history and may be out of date.
+The build briefs in [`specs/`](specs/) are history and may be out of date.
+
+The public site is `https://playbrewretro.com`; the admin page is `https://admin.playbrewretro.com/admin/`.
+Both are custom domains of one Cloudflare Pages project (`brewretro`, also at `brewretro.pages.dev`).
 
 ## The pieces
 
 | Folder | What it is |
 |---|---|
-| `site/` | Everything that is deployed. Static HTML, CSS and browser-native ES modules (no build step), the catalog, the ROMs, the emulator, and `_worker.js`. Everything in it is public except `_worker.js`, which Cloudflare runs instead of serving. |
+| `site/` | Everything that is deployed. Static HTML, CSS and browser-native ES modules (no build step), the catalog, the ROMs, the emulator, and the three Cloudflare files. Everything in it is public except those three, which Cloudflare reads instead of serving. |
 | `site/_worker.js` | The whole backend: one plain-JavaScript ES module (Cloudflare Pages "advanced mode"). |
+| `site/_routes.json` | Which paths run the worker: `/api/*`, `/admin`, `/admin/*` and `/_worker.js`. Everything else is served as a static file without running it. |
+| `site/_headers` | Response headers for static files: a one-day `Cache-Control` for `/games/*` and `/vendor/*`. |
+| `site/admin/` | The admin page (`admin/index.html` and its modules): sign in, review, play, publish, reject, reports, bans. |
 | `site/games.json`, `site/games/<slug>/` | The catalog and each game's `<slug>.gbc` and `cover.png`. |
 | `site/play/` | The player, `play/index.html`: a handheld-shaped frame around the binjgb emulator. Built to be iframed. |
 | `site/assets/` | CSS, the site's JavaScript and the icon. `assets/js/dev/` holds test-only stand-ins that are served locally but never deployed. |
@@ -21,17 +27,34 @@ The three build briefs in [`specs/`](specs/) are history and may be out of date.
 ## Request flow
 
 ```
-browser ── GET /, /game.html?g=…, /play/…, /games/… ──► Cloudflare Pages ──► _worker.js ──► env.ASSETS (static files)
-        └─ /api/… ─────────────────────────────────────────────────────► _worker.js ──► KV SUBMISSIONS, D1 DB
+browser ── GET /, /game.html?g=…, /play/…, /games/… ──► Cloudflare Pages static files (site/_headers)
+        ├─ /api/… ──────────────────────────────────► _worker.js ──► KV SUBMISSIONS, D1 DB, GitHub, email API
+        └─ /admin/… (admin host) ───────────────────► _worker.js ──► env.ASSETS (the admin page's files)
 ```
 
-Every request reaches `_worker.js` (`export default { fetch }` → `handle()`). Paths outside
-`/api/` go to `env.ASSETS.fetch(request)` unchanged, except that 200/206/304 answers for
-`/vendor/` and `/games/` get `Cache-Control: public, max-age=86400`; `games.json` and the HTML
-keep Cloudflare's defaults so a deploy shows up at once. `/_worker.js` itself is answered with a
-plain 404. All site URLs are relative, so the static part also works from a sub-path. The one exception is
+On the Workers free plan every request that runs the worker counts against 100,000 a day, so
+`site/_routes.json` lets only `/api/*`, the admin page (`/admin`, `/admin/*`) and `/_worker.js`
+reach `_worker.js` (`export default { fetch }` → `handle()`). Pages, scripts, the catalog, ROMs
+and the emulator are static files that cost nothing. **Every new worker route must be covered by
+an `include` rule in `site/_routes.json`** (at most 100 rules of at most 100 characters;
+`tests/test_package.py` checks every path the worker answers). Static caching lives in
+`site/_headers`: `/games/*` and `/vendor/*` get `Cache-Control: public, max-age=86400`;
+`games.json` and the HTML keep Cloudflare's defaults so a deploy shows up at once.
+
+In the worker, `/_worker.js` is answered with a plain 404, `/admin…` is the admin page (below),
+and any other non-API path that reaches it is passed to `env.ASSETS.fetch(request)` unchanged.
+All site URLs are relative, so the static part also works from a sub-path. The one exception is
 `404.html`, which is served at any depth: its links default to the site root, and a small script
 re-points them when the site lives under a sub-path.
+
+**The admin host.** With `ADMIN_HOST` set (production: `admin.playbrewretro.com`), `/admin/…`
+is served only for requests to that host, with `X-Robots-Tag: noindex`, `frame-ancestors 'none'`
+and `Referrer-Policy: no-referrer`; on any other host it is the site's normal 404 page (the
+worker asks `env.ASSETS` for a path that does not exist, because Pages redirects `/404.html`).
+Without `ADMIN_HOST` (local development) it works on every host. The admin host also serves the
+rest of the site; its home page opens the admin page through one line in the inline `<head>`
+script of `index.html` (any host name starting `admin.`), so the public `/` never runs the
+worker.
 
 The pages fetch `games.json` once, render the library or a game page, fetch `api/stats` without
 blocking, and embed the player in an iframe. The player fetches `../games.json` and the ROM, runs
@@ -92,11 +115,15 @@ single field is at fault.
 |---|---|---|
 | `POST /api/submissions` | none | Submit a game: multipart `rom` (file), `cover` (file), `meta` (JSON text), `website` (honeypot). `201 { "id" }`. |
 | `POST /api/reports` | none | Report a live game: JSON `{ slug, reason, details?, contactEmail?, website }`. `201 { "id" }`. |
+| `GET /api/admin/session` | admin | `{ signedIn: true, publishing }` (`publishing`: GitHub is set up); 401 when not signed in. |
+| `POST /api/admin/session` | Origin | JSON `{ token }` → `{ signedIn: true, publishing }` and the `brew_admin` cookie. |
+| `DELETE /api/admin/session` | Origin | Clears the cookie → `{ signedIn: false }`. |
 | `GET /api/admin/submissions` | admin | Pending summaries `{ submissions: [{ id, title, creatorName, receivedAt, sizeBytes, sha256, flags }] }` (`flags` is a count), oldest first. |
 | `GET /api/admin/submissions/<id>` | admin | The full stored record (includes the private contact email). |
 | `GET /api/admin/submissions/<id>/rom` | admin | ROM bytes, `application/octet-stream`, `attachment; filename="<id>.gbc"`. |
 | `GET /api/admin/submissions/<id>/cover` | admin | Cover bytes, `image/png`. |
 | `DELETE /api/admin/submissions/<id>` | admin | Remove a submission and its keys. `200 { "deleted": true }`. |
+| `POST /api/admin/submissions/<id>/publish` | admin | Optional JSON `{ slug?, addedAt? }` → one commit on GitHub, then the submission is deleted. `200 { published: true, slug, commit, alreadyPublished }`. |
 | `GET /api/admin/bans` | admin | `{ bans: [{ sha256, at, reason }] }` (`reason` null when none), oldest first. |
 | `POST /api/admin/bans` | admin | JSON `{ sha256, reason? }` (reason at most 200 characters) → `{ "banned": true }`; banning again overwrites. |
 | `DELETE /api/admin/bans/<sha256>` | admin | Lift a ban → `{ "deleted": true }`; 404 when absent. |
@@ -118,8 +145,7 @@ with the text rules below → 400 `invalid_field` or `content_rejected` with the
 `invalid_rom`; a blocked word in the ROM's header title → 400 `content_rejected`, field `rom`; ROM
 SHA-256 banned → 403 `rom_banned`; cover → 400 `invalid_cover`; ROM already pending or in the live
 catalog → 409 `duplicate`; 100 pending → 503 `queue_full`. Then it stores, counts the client,
-and when `DISCORD_WEBHOOK_URL` is set posts a one-line announcement (no email, mentions
-suppressed) in `ctx.waitUntil`. Ids are `<Date.now() in base 36>-<8 random hex>`.
+and tells the owner (Discord and email, see "Telling the owner"). Ids are `<Date.now() in base 36>-<8 random hex>`.
 
 **Text rules** (`title`, `description`, `creatorName`, `license`, `concept`, after NFC and
 trimming): invisible or deceptive characters (`\p{Cf}` except U+200D right after an
@@ -151,12 +177,87 @@ non-empty → a fake 201; then `slug` (required text; wrong shape → 404 `unkno
 (`broken`, `not_original`, `offensive`, `other`), `details` (0–500 characters, at least 10 unless
 `broken`, the invisible-character rule but not the word lists), `contactEmail` (optional, as for
 submissions) → 400 `invalid_field`; a slug not in `games.json` → 404 `unknown_game`; 200 open
-reports → 503 `queue_full`. The Discord line is `New Brew Retro report: <slug> (<reason>), id
-<id>`: never the details or the email.
+reports → 503 `queue_full`. Then it stores, counts and tells the owner: never with the details
+or the email.
 
-**Admin** routes need `Authorization: Bearer <ADMIN_TOKEN>`, compared in constant time. With no
-token configured, or one under 16 characters: 503 `admin_disabled`. Wrong or missing token: 401
-`unauthorized`. Ids must match `^[a-z0-9]{6,12}-[0-9a-f]{8}$` before any storage access (else 404).
+**Admin** routes accept either `Authorization: Bearer <ADMIN_TOKEN>` (as `review.py` sends it,
+on any host) or the admin page's sign-in cookie, checked in this order: method (405), then
+`ADMIN_TOKEN` configured and at least 16 characters (else 503 `admin_disabled`), then the
+credentials, then storage, then the id. A present `Authorization` header decides alone: compared
+in constant time, wrong or malformed → 401 `unauthorized` even with a good cookie. Without one,
+the `brew_admin` cookie must be valid and, when `ADMIN_HOST` is set, the request must be to that
+host (else 401). A request carried by the cookie that is not GET or HEAD must also send an
+`Origin` equal to its own origin (scheme, host and port), else 403 `bad_origin`. Ids must match
+`^[a-z0-9]{6,12}-[0-9a-f]{8}$` before any storage access (else 404).
+
+**Sign-in** (`/api/admin/session`): off `ADMIN_HOST` (when set) every method is 404 `not_found`.
+POST and DELETE need the page's own `Origin` (403 `bad_origin`). POST takes JSON `{ token }`
+(at most 1 KB, no other field); a wrong token is 401 `unauthorized` with the fixed message "That
+is not the admin token." (never the token, no delay). Success sets
+`brew_admin=<expiry ms>.<hex HMAC-SHA256(key ADMIN_TOKEN, "brew-retro admin session v1:<expiry ms>")>;
+Path=/api/admin; Max-Age=604800; HttpOnly; Secure; SameSite=Strict` (no `Secure` only for plain
+`http://` to `localhost`, `127.0.0.1` or `[::1]`). A cookie is valid until its expiry, if that is
+no more than 7 days ahead, and only while `ADMIN_TOKEN` is unchanged: rotating the token signs
+everyone out. The page never sees the token after sign-in: the cookie is HttpOnly and nothing is
+kept in `localStorage` or `sessionStorage`.
+
+**Publishing** (`POST /api/admin/submissions/<id>/publish`) writes exactly what
+`review.py approve` (that is, `add_game.py`) writes: `site/games/<slug>/<slug>.gbc`,
+`site/games/<slug>/cover.png`, and the entry inserted first in `site/games.json` as a text edit
+(`tools/catalog.py`'s format: 2-space nesting, `creator` and `tags` on one line, every other byte
+unchanged, checked by parsing the result). Checks, in order: `GITHUB_TOKEN` and a well-formed
+`GITHUB_REPO` (else 503 `publish_disabled`, no GitHub call); the body (at most 1 KB, only `slug`
+and `addedAt`; an empty POST is `{}`): `slug` of the slug shape, `addedAt` a real `YYYY-MM-DD`
+(default: today in UTC; the admin page sends the reviewer's local date, as `review.py` uses) →
+400 `invalid_field`; the submission's keys (404); the ROM matches the record's size and SHA-256,
+and the ROM, cover and text pass the upload rules again without the word lists, as `review.py`
+does → 422 `invalid_submission`; a slug made from the title (`add_game.slugify`) when none is
+given, 400 `invalid_field` (field `slug`) when none can be made. Then, through the GitHub REST
+API (`User-Agent: brew-retro-admin`, `Authorization: Bearer GITHUB_TOKEN`): read
+`refs/heads/<GITHUB_BRANCH>`, its commit and tree, and `site/games.json` **from that commit** (not
+`env.ASSETS`, which can be older). If the catalog already lists this ROM's SHA-256, a previous
+publish committed but did not finish: the submission is deleted and the answer is
+`alreadyPublished: true` with that entry's slug, nothing committed. A slug already in the catalog
+or a `site/games/<slug>/` folder in the tree → 409 `slug_taken` (field `slug`). Then two base64
+blobs (native `Uint8Array#toBase64`, or chunked `btoa`), one tree on the base tree, one commit
+(`Add <title> by <creator>` plus a line naming the admin page and submission id), and the branch
+moved **without force**. If the branch moved meanwhile (GitHub 409/422) → 409 `publish_conflict`,
+nothing changed, press again. GitHub 401/403/404, other errors and network failures → 502
+`publish_failed` with a message naming what to check (`GITHUB_TOKEN`, its Contents access,
+`GITHUB_REPO`/`GITHUB_BRANCH`), never the token or GitHub's own text. A `games.json` that cannot
+be parsed or edited safely → 502 `publish_failed`. Only after the branch has moved is the
+submission deleted from KV, as `review.py approve` does; Cloudflare then builds and deploys the
+commit like any push. `tests/admin-cases.json` holds submission records with the exact
+`games.json` text and files they must produce; the worker tests (through a fake GitHub) and the
+Python tests (`add_game.py` and the local API) both run them, and the resulting catalogs pass
+`validate.py`.
+
+**Telling the owner.** `notifyOwner()` in the worker is the one place that decides what is sent,
+always in `ctx.waitUntil` (a failure is logged, never fails the request):
+
+| Event | Discord (`DISCORD_WEBHOOK_URL`) | Email (when configured) |
+|---|---|---|
+| New submission | `New Brew Retro submission: <title> by <creator> (<KB> KB), id <id>`, mentions suppressed | Title, creator, ROM size, the flags with their notes, and a link to `#submission/<id>` on the admin page |
+| New report | `New Brew Retro report: <slug> (<reason>), id <id>` | The game, the reason and a link to `#reports/<id>`; never the details or the reporter's email |
+| Request estimate crosses 50%, 80% or 100% | (none) | What is happening, what stops at 100% (play counts, likes, uploads, reports, the admin page) and what keeps working (every page and game), when it resets (00:00 UTC), and that Workers Paid removes the limit |
+
+Email is on only when `EMAIL_API_TOKEN`, `EMAIL_API_URL` (https), `ALERT_EMAIL_TO` and
+`ALERT_EMAIL_FROM` are all set; otherwise nothing changes, not even the usage sampling. It is
+`POST EMAIL_API_URL` with `Authorization: Bearer EMAIL_API_TOKEN` and JSON
+`{ from, to, subject, text, html }`; any 2xx counts as sent. Both providers we expect accept that
+shape: Resend (`https://api.resend.com/emails`) and Cloudflare Email Service
+(`https://api.cloudflare.com/client/v4/accounts/<account id>/email/sending/send`, a paid
+feature). Links use `https://<ADMIN_HOST>/admin/`, or this deployment's `/admin/` without it.
+Submitted text is HTML-escaped and the subject kept to one line. At most 30 submission and report
+emails go out per UTC day; usage alerts have 3 more slots of their own, so a flood cannot hide
+them. The count lives in D1, so without `DB` no email is sent.
+
+**Usage alerts.** While email is on, each invocation of the worker draws a random number; one in
+20 adds 20 to today's (UTC) row in `usage_days` (one D1 write per 20 requests). When the new
+estimate reaches the highest of 50%, 80%, 100% of `DAILY_REQUEST_LIMIT` (100,000) that is above
+the row's `alerted`, a conditional update raises `alerted`, and only the request whose update
+changed the row sends the email: never more than one per threshold per day, one email when a
+jump passes two thresholds. The estimate is good to a few percent at these volumes.
 
 **Stats** POSTs: `Content-Type: application/json`, body at most 1 KB (413 `too_large`), a JSON
 object with only the listed fields (400 `invalid_field`), a `slug` of the right shape that is in
@@ -195,6 +296,7 @@ Every SQL statement lives between `/* SQL:BEGIN */` and `/* SQL:END */` in `_wor
 | `play_marks (slug, voter, day, req)` | One row per voter per game per day, so a play counts once. |
 | `likes (slug, voter)` | One row per like. |
 | `rate_limits (day, key, kind, count)` | Per-client daily counters, `kind` `play` or `like`. |
+| `usage_days (day, requests, alerted, emails)` | Per UTC day: the sampled request estimate, the highest usage threshold already emailed (0, 50, 80, 100), and owner emails sent. Kept forever (one small row a day). |
 
 `play_marks` and `rate_limits` rows older than 2 days are pruned at most once an hour per isolate.
 
@@ -218,6 +320,21 @@ Every SQL statement lives between `/* SQL:BEGIN */` and `/* SQL:END */` in `_wor
 | `upload.html` | Submit a game in four steps shown as LEDs (insert the ROM, play it and print a cover, write the label, send), with a live cartridge preview. |
 | `about.html`, `404.html` | About and rules; not found. |
 | `play/index.html?g=<slug>` | The player, also the public embed URL. |
+| `admin/` (on `ADMIN_HOST`) | The admin page, `noindex`. Views by hash: `#submissions`, `#submission/<id>`, `#reports`, `#reports/<id>`, `#bans`. |
+
+**The admin page** (`site/admin/`: `admin.js` routes, `api.js`, `signin.js`, `submissions.js`,
+`player.js`, `reports.js`, `bans.js`, `ui.js`, `admin.css` over `site.css`). It asks
+`GET api/admin/session` on load and shows either the sign-in form (one password field,
+`autocomplete="current-password"`, so a password manager can fill it) or the review. Every
+submitted text goes in with `textContent`; links are made only for `https:` addresses, opened
+without a referrer. A submission shows every field, its flags with their notes, the cover at 1x
+and enlarged (pixelated), the ROM's size, header title, colour support and SHA-256, and review.py's
+checklist. **Play it** fetches the ROM from `api/admin/submissions/<id>/rom` and hands the bytes
+to `play/index.html?local=1` with the player's `load-rom` message, as the upload page does: a
+pending ROM never has a public address. **Approve & publish** (optional URL name), **Reject**
+and **Reject & ban ROM** (ban first, then delete, as `review.py reject --ban`; optional reason)
+each ask in a dialog first and say what happened in the status line. Reports can be opened and
+dismissed; bans listed and lifted. A 401 on any call shows the sign-in form again.
 
 Player URL parameters (`site/play/config.js`): `g=<slug>` plays a catalog game; `local=1`
 (without `g`) waits for a ROM from the parent frame and saves or counts nothing; `ui=device` or
@@ -249,6 +366,8 @@ sits in a named constant block that points at the others; change them together.
 | Moderation word lists (blocked, flagged, commercial, allowed spellings) | `site/_worker.js` only, between `/* MODERATION:BEGIN */` and `/* MODERATION:END */` (read by `tools/moderation.py`); never in browser code |
 | Word matcher, invisible-character rule, flag notes | `site/_worker.js` ("Moderation" section), `tools/moderation.py`; both run `tests/moderation-cases.json`. The invisible-character and https rules are also mirrored in the upload page |
 | Look-alikes, suffixes, link shorteners, report and ban limits | `site/_worker.js` (constants), `tools/rules.py` |
+| Admin session (cookie name, HMAC label, 7 days, body limits) | `site/_worker.js` (constants), `tools/rules.py`; `tests/admin-cases.json` holds a cookie value both check |
+| Publishing: slug rule, entry fields and order, the `games.json` text edit, re-checking the record | `tools/add_game.py` + `tools/catalog.py` + `submission.record_meta` (source of truth), `site/_worker.js` ("POST …/publish" section), `tools/localapi.py`; all run `tests/admin-cases.json` |
 
 The catalog rules (8 MiB ROMs, `http:` links) are deliberately looser than the upload rules (2 MiB, `https:` only).
 
@@ -260,7 +379,7 @@ The catalog rules (8 MiB ROMs, `http:` links) are deliberately looser than the u
 | `tools/add_game.py` | Add a ROM to the catalog (all checks first, `--dry-run`). |
 | `tools/remove_game.py` | Remove a game's entry and folder; prints the `review.py ban` command for its ROM. |
 | `tools/gbrom.py` | Inspect ROM headers. |
-| `tools/review.py` | List, show, fetch, approve or reject (optionally banning) submissions, manage ROM bans, and read and dismiss reports on any deployment, using `BREW_RETRO_URL` and `BREW_RETRO_ADMIN_TOKEN`. |
+| `tools/review.py` | List, show, fetch, approve or reject (optionally banning) submissions, manage ROM bans, and read and dismiss reports on any deployment, using `BREW_RETRO_URL` and `BREW_RETRO_ADMIN_TOKEN`. The admin page does the same in a browser; `review.py` stays for scripting and for approving without GitHub. |
 | `tools/package.py` | Validate, then write what is deployed: `dist/` for the automatic build, or a zip. |
 | `tools/serve.py` | Local preview with the whole API. |
 
@@ -272,7 +391,7 @@ placeholder covers). Every CLI takes `--site-dir`, prints errors to stderr and e
 
 ## Local development
 
-`python3 tools/serve.py [--port 8000] [--pending-dir DIR] [--stats-db FILE]` serves `site/` on
+`python3 tools/serve.py [--port 8000] [--site-dir DIR] [--pending-dir DIR] [--stats-db FILE] [--admin-host NAME]` serves `site/` on
 127.0.0.1 with `Cache-Control: no-store` and answers `/api/` with `tools/localapi.py`:
 
 | Production | Local |
@@ -281,9 +400,16 @@ placeholder covers). Every CLI takes `--site-dir`, prints errors to stderr and e
 | KV `SUBMISSIONS` | `.local/<id>/record.json`, `rom.gbc`, `cover.png`; bans in `.local/bans.json`, reports in `.local/reports/<id>.json` (`--pending-dir`) |
 | D1 `DB` | `.local/stats.sqlite3` (`--stats-db`), running the worker's own SQL |
 | secret `ADMIN_TOKEN` | env `BREW_RETRO_ADMIN_TOKEN`, default `dev-token-local-only` |
+| var `ADMIN_HOST` | `serve.py --admin-host NAME` (default: the admin page on every host) |
+| Publishing as a GitHub commit | `add_game.py`'s edit of the served site folder (no git; same checks, order and answers, `commit: null`; always available) |
+| Owner emails, Discord, usage alerts | not sent |
+| `site/_routes.json`, `site/_headers` | not applied (every response is `no-store`); the three Cloudflare files are hidden, as in production |
 | KV rate-limit counters (submissions and reports) | in memory, reset on restart |
 | Workers cache for `/api/stats` | none |
 
+The admin page is at `http://127.0.0.1:8000/admin/` (token `dev-token-local-only`); the cookie
+has no `Secure` flag on plain-http localhost. Publishing there writes into the served site folder,
+so pass `--site-dir` with a copy of `site/` to try it without touching the real one.
 `review.py` works against the local server too (`BREW_RETRO_URL=http://127.0.0.1:8000`), and
 `fetch` saves into `.local/<id>/`. On localhost the pages also load optional stand-ins from
 `site/assets/js/dev/` (for example fake API answers chosen with `?stub=`); they are never deployed.
@@ -292,7 +418,9 @@ Tests: `python3 -m unittest discover -s tests -v` for the tools, the local API a
 SQL on sqlite3. The worker's own tests run in a browser: serve the project root
 (`python3 -m http.server 8131 --bind 127.0.0.1`) and open
 `http://localhost:8131/tests/worker/index.html`; the page title becomes `PASS n/n` or `FAIL k/n`.
-They use fakes for KV, D1 (which runs the exported SQL strings) and the Cache API, and inject
+They use fakes for KV, D1 (which runs the exported SQL strings), the Cache API and GitHub (a
+small repository behind the Git Data endpoints, through `handle()`'s injectable `fetch`), inject
+the clock and the usage sample's randomness, and inject
 the placeholder word lists from `tests/moderation-cases.json` through `handle()`'s test-only
 `wordLists` dependency, so no test spells out an offensive word.
 
@@ -302,7 +430,8 @@ The Cloudflare Pages project is connected to the GitHub repository. Every push t
 the build command `python3 tools/package.py --dir dist` and publishes `dist/`:
 
 1. `package.py` validates the catalog; a failure fails the build and the previous deployment
-   stays live.
+   stays live. A game published from the admin page is an ordinary commit and goes through the
+   same build.
 2. It copies the contents of `site/` to `dist/`, leaving out `.DS_Store`, `__pycache__/` and every
    `dev/` folder (except a game called `dev`), and refuses if anything under `site/` looks like
    local data or a secret (`.local`, `_pending`, `.env*`, `record.json`, `*.sqlite3`, `*.sqlite`,
@@ -311,6 +440,25 @@ the build command `python3 tools/package.py --dir dist` and publishes `dist/`:
 Without `--dir` it writes the same files as `brew-retro-site.zip` (sorted, fixed timestamps) for
 a manual drag-and-drop deployment.
 
-One-time setup on the Pages project: a KV binding `SUBMISSIONS` (submissions, bans and reports), a D1 binding `DB`, a secret
-`ADMIN_TOKEN` (16+ characters) and, optionally, `DISCORD_WEBHOOK_URL`; redeploy after changing
-bindings. There is no database migration step.
+`_worker.js`, `_routes.json` and `_headers` must sit at the root of the output; `package.py`
+checks that. There is no database migration step (tables create themselves, `usage_days` too).
+
+### Configuration
+
+Set on the Pages project (Settings → Bindings, and Settings → Variables and Secrets, for
+Production and Preview), then redeploy:
+
+| Name | Kind | Example | What it does |
+|---|---|---|---|
+| `SUBMISSIONS` | KV binding | a KV namespace | Pending submissions, bans, reports. Without it: 503 `storage_unavailable`. |
+| `DB` | D1 binding | a D1 database | Play counts, likes, the request estimate, the email cap. Without it: stats 503, no email. |
+| `ADMIN_TOKEN` | secret | 32+ random characters | Admin access (Bearer and sign-in). Under 16 characters: 503 `admin_disabled`. Changing it signs everyone out. |
+| `ADMIN_HOST` | plain variable | `admin.playbrewretro.com` | The only host serving `/admin/` and the sign-in cookie. Unset: any host. Must start with `admin.` for the home-page redirect. |
+| `GITHUB_TOKEN` | secret | a fine-grained token, this repository only, Contents: Read and write | Publishing from the admin page. Without it (or `GITHUB_REPO`): 503 `publish_disabled`. |
+| `GITHUB_REPO` | plain variable | `Jc-hammond/BrewRetro` | The repository publishing commits to. |
+| `GITHUB_BRANCH` | plain variable | `main` (the default) | The branch publishing moves; Cloudflare deploys it. |
+| `EMAIL_API_TOKEN` | secret | the email provider's API key | Owner emails, with the next three. |
+| `EMAIL_API_URL` | plain variable | `https://api.resend.com/emails` | The send endpoint (https only). |
+| `ALERT_EMAIL_TO` | plain variable | `owner@example.com` | Who gets the emails. |
+| `ALERT_EMAIL_FROM` | plain variable | `Brew Retro <alerts@playbrewretro.com>` | The sender; must be a verified sender or domain at the provider. |
+| `DISCORD_WEBHOOK_URL` | secret | a channel webhook URL | Optional one-line Discord notices of submissions and reports. |

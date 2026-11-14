@@ -352,7 +352,7 @@ class ReviewTests(ApiServerCase):
                     code, _, err = self.review("--url", url, "list")
                 self.assertEqual(code, 1)
                 self.assertIn("https", err)
-        for url in ("https://brew-retro.pages.dev", "http://localhost:8113", "http://127.0.0.1:8113/"):
+        for url in ("https://playbrewretro.com", "http://localhost:8113", "http://127.0.0.1:8113/"):
             self.assertTrue(review.check_base_url(url).startswith(url.rstrip("/")))
         with mock.patch.dict(os.environ, {"BREW_RETRO_URL": ""}):
             code, _, err = self.review("list")

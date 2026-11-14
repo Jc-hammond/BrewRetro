@@ -1,0 +1,97 @@
+# Brew Retro v4 — admin page, email alerts, static routing (decision record)
+
+What this round built and why, so later changes start from the reasons. `docs/ARCHITECTURE.md`
+describes the system as built and stays the source of truth for details.
+
+## 1. Static files do not run the worker
+
+- `site/_routes.json` includes only `/api/*`, `/admin`, `/admin/*`, `/_worker.js` and
+  `/_worker.js/*`. On the free plan every worker invocation counts against 100,000 a day; pages,
+  scripts, ROMs and the emulator no longer do. `/_worker.js` stays included so the worker's own
+  404 for its source keeps applying even if Cloudflare ever served the file.
+- The one-day `Cache-Control` for `/games/*` and `/vendor/*` moved from the worker to
+  `site/_headers`. The worker no longer touches static responses; a static path that still
+  reaches it is passed to `env.ASSETS` unchanged.
+- Rule for later: every new worker route needs an include rule. `tests/test_package.py` checks
+  every API path literal and admin route name in the worker against `_routes.json`, and the
+  Cloudflare limits (100 rules, 100 characters).
+- `tools/serve.py` keeps answering everything `no-store` locally (reloads show edits) and hides
+  `_worker.js`, `_routes.json` and `_headers`, as Pages does.
+
+## 2. Owner notifications and usage alerts
+
+- One function, `notifyOwner(request, env, ctx, deps, event)`, decides what goes where: Discord
+  (unchanged messages, submissions and reports only) and email (submissions, reports, usage).
+  Sends happen in `ctx.waitUntil`; failures are logged and never fail the request.
+- Email is provider-neutral: `POST EMAIL_API_URL` with a Bearer `EMAIL_API_TOKEN` and
+  `{ from, to, subject, text, html }`, any 2xx is success. Resend and Cloudflare Email Service
+  both accept this; Cloudflare's needs a paid plan, so the owner may start with Resend. Email is
+  off unless all four settings are present and the URL is https; when off, nothing else changes
+  (no D1 writes, no sampling).
+- Request estimate: 1 in `USAGE_SAMPLE` (20) invocations adds 20 to today's `usage_days` row
+  (UTC, matching Cloudflare's reset), via one upsert with `RETURNING`. Crossing 50/80/100% of
+  `DAILY_REQUEST_LIMIT` raises `alerted` with a conditional `UPDATE … WHERE alerted < ?`; only the
+  request whose update changed a row sends, so one email per threshold per day even under
+  concurrency, and a jump past two thresholds sends one email for the higher.
+- Daily cap: 30 submission/report emails per UTC day, counted in the same row by an upsert that
+  only changes while under the cap. Usage alerts get 3 extra slots (`cap + 3`), so a flood of
+  submissions cannot suppress the 100% warning; they still count.
+- Without `DB` no email is sent (the cap could not be enforced); Discord is unaffected.
+- The local API sends nothing.
+
+## 3. Admin page on `admin.playbrewretro.com`
+
+- Static files in `site/admin/` on the same Pages project, reached through the worker
+  (`_routes.json`) so it can gate them: with `ADMIN_HOST` set, other hosts get the site's 404
+  page (the worker asks `ASSETS` for a missing path; `/404.html` would be redirected). Admin
+  responses add `X-Robots-Tag: noindex`, `frame-ancestors 'none'`, `no-referrer`; the HTML has
+  `<meta name="robots" content="noindex">`.
+- `/` on the admin host: one statement in the existing inline `<head>` script of `index.html`
+  sends any host starting `admin.` to `admin/`. A worker route for `/` would have made every
+  public home-page view a function request; `_redirects` cannot match on host.
+- Sign-in: `POST /api/admin/session { token }` → cookie `brew_admin=<expiry ms>.<hex
+  HMAC-SHA256(ADMIN_TOKEN, "brew-retro admin session v1:<expiry ms>")>`, `HttpOnly; Secure;
+  SameSite=Strict; Path=/api/admin; Max-Age=604800` (`Secure` dropped only for plain-http
+  localhost). Stateless: no session store, and rotating `ADMIN_TOKEN` signs everyone out. Cookies
+  more than 7 days ahead are refused. `GET` reports `{ signedIn, publishing }`; `DELETE` clears.
+- Every admin route accepts the Bearer token (unchanged, any host, no Origin needed: review.py)
+  or the cookie (admin host only). A present `Authorization` header is decisive; a wrong one is
+  401 even with a good cookie. Cookie-carried requests other than GET/HEAD need `Origin` equal to
+  the request's own origin (403 `bad_origin`); so do sign-in and sign-out. SameSite=Strict is the
+  first line against cross-site requests; the Origin check is the second.
+- Wrong token: 401 with a fixed message, no delay, nothing echoed or logged. The page clears the
+  field after sign-in and stores nothing; the cookie is not readable by script.
+- Play it: the page fetches the ROM from the admin API and posts it to
+  `play/index.html?local=1` with the player's existing `load-rom` message (same-origin only).
+  No pending ROM gets a public URL.
+
+## 4. Approve & publish
+
+- `POST /api/admin/submissions/<id>/publish { slug?, addedAt? }` makes exactly what
+  `review.py approve` makes: the same re-checks (record vs ROM, upload rules without word
+  lists), `add_game.slugify`, `build_entry` field order, `catalog.insert_first_entry` text edit
+  (ported, with the same parse-back check), refusal of a taken slug or existing folder (no
+  automatic suffix, as add_game.py), and then the same KV clean-up.
+- `addedAt`: review.py uses the reviewer's local date, so the page sends the browser's local
+  date; the API defaults to today in UTC and accepts only real dates from year 1 (validate.py's
+  range).
+- One commit through the Git Data API: ref → commit → tree; `site/games.json` read from that
+  commit with the raw media type (the deployed copy can lag); a contents lookup for
+  `site/games/<slug>`; two base64 blobs; a tree on the base tree (games.json inline as content);
+  a commit with message `Add <title> by <creator>` + a line naming the admin page and id; a
+  non-forced ref update. GitHub 409/422 on the ref update → 409 `publish_conflict`, retry.
+  401/403/404/other/network → 502 `publish_failed` naming what to check, never the token.
+- Retry safety: if the catalog at the branch head already lists the ROM's SHA-256, the earlier
+  commit landed; the route only finishes the KV clean-up and answers `alreadyPublished: true`.
+  The catalog entry is the marker because the commit is atomic: entry and files land together.
+- Base64 for a 2 MiB ROM: chunked native `btoa` measured 12–15 ms in a desktop browser, over the
+  ~10 ms CPU budget, so the worker uses `Uint8Array.prototype.toBase64` (well under 1 ms) and
+  falls back to chunked `btoa` (chunks of 3 × 8192 bytes) where it is missing.
+- Not configured (`GITHUB_TOKEN`, well-formed `GITHUB_REPO`) → 503 `publish_disabled`; the page
+  says so up front (from `GET session`) and review and reject keep working.
+- The local API publishes with add_game.py on the served site folder (no git), same checks,
+  order and answers.
+- Drift guard: `tests/admin-cases.json` (generated from the Python tools) holds records with the
+  expected entry, `games.json` text and file paths, plus error cases. The browser tests run it
+  through the worker and a fake GitHub; `tests/test_publish.py` runs it through add_game.py and
+  the local API, and passes every resulting catalog through validate.py.

@@ -1,0 +1,139 @@
+/* The admin page: site.css's tokens and components, plus the few pieces a review tool needs.
+   Clarity first: plain rows, readable facts, actions that say what they do. */
+
+.admin-mark {
+  margin-left: 10px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.site-nav button { margin: 0 0 0 8px; }
+
+.admin { padding-top: 20px; padding-bottom: 40px; }
+.admin h1 { font-size: clamp(2rem, 1.5rem + 2.2vw, 3.2rem); margin-top: 8px; }
+/* Headings take focus when a view opens (for keyboards and screen readers); no ring for that. */
+.admin [tabindex="-1"]:focus { outline: none; }
+.admin h2 { margin-top: 24px; }
+
+/* The one status line: what just happened, or is happening. */
+.admin-status { min-height: 1.6em; margin: 0 0 8px; font-weight: 600; }
+.admin-status:empty { min-height: 0; }
+.admin-status[data-kind="ok"] { color: var(--accent-ink); }
+.admin-status[data-kind="busy"] { color: var(--muted); }
+.admin-status[data-kind="bad"] { padding: 8px 12px; border: 1px solid var(--warn-line); border-radius: 8px; background: var(--warn-bg); color: var(--warn-ink); }
+
+.admin-card {
+  margin: 20px 0 0;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.admin-card > h2:first-child { margin-top: 0; }
+.admin-signin { max-width: 460px; }
+.field input[type="password"] {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.admin-card .field input[type="text"] { width: 100%; }
+.admin-empty { color: var(--muted); }
+.admin-note { color: var(--muted); font-size: 0.92rem; }
+.admin-private { color: var(--warn-ink); font-size: 0.85rem; font-weight: 600; }
+.admin-text { white-space: pre-wrap; }
+.admin-hash { word-break: break-all; font-size: 0.8rem; }
+
+/* Lists: one row per submission, report or ban. */
+.admin-list { display: grid; gap: 10px; margin: 16px 0 0; padding: 0; list-style: none; }
+.admin-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+.admin-row:hover { background: var(--sunk); }
+.admin-thumb { flex: none; width: 80px; height: 72px; border-radius: 4px; background: var(--screen); image-rendering: pixelated; }
+.admin-row-main { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.admin-row-title { font-weight: 700; font-size: 1.05rem; }
+.admin-row-meta { color: var(--muted); font-size: 0.85rem; }
+.admin-ban {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.admin-ban .admin-row-meta { grid-column: 1; }
+.admin-ban .btn { grid-column: 2; grid-row: 1 / span 2; margin-bottom: 2px; }
+
+.flag-badge {
+  flex: none;
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--warn-line);
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.flag-badge.is-clear { border-color: var(--line); background: transparent; color: var(--muted); font-weight: 500; }
+.flag-list { margin: 0; padding-left: 1.1em; }
+.flag-list li { margin-bottom: 6px; }
+
+/* One submission: the facts beside the cover and player; the actions below. */
+.admin-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 32px; }
+@media (min-width: 900px) { .admin-detail { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
+.admin-covers { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 24px 0 12px; }
+.admin-covers img { display: block; image-rendering: pixelated; background: var(--screen); border-radius: 4px; }
+.admin-covers .is-big { width: min(100%, 480px); height: auto; }
+.admin-covers figcaption { width: 100%; color: var(--muted); font-size: 0.85rem; }
+.admin-stage { --device-w: 360px; margin: 16px 0; }
+.admin-stage:empty { display: none; }
+.admin-checklist { padding-left: 1.2em; }
+.admin-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 24px; }
+@media (min-width: 900px) { .admin-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+
+.btn-danger { --btn-bg: var(--warn-bg); --btn-fg: var(--warn-ink); --btn-edge: var(--warn-line); }
+.btn[disabled] { opacity: 0.6; cursor: not-allowed; }
+
+.admin-dialog {
+  width: min(480px, calc(100% - 2 * var(--gutter)));
+  padding: 0;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 6px 0 var(--line-strong), 0 24px 60px rgb(0 0 0 / 30%);
+}
+.admin-dialog::backdrop { background: rgb(12 12 14 / 62%); }
+.admin-dialog-inner { padding: 18px 20px 20px; }
+.admin-dialog h2 { margin-top: 0; }
+.admin-dialog .actions { justify-content: flex-end; }
+
+@media (max-width: 520px) {
+  .site-header .wrap { flex-wrap: wrap; }
+  .admin-row { flex-wrap: wrap; }
+  .admin-thumb { width: 64px; height: 58px; }
+  .admin-dialog .actions .btn { flex: 1 1 auto; }
+}

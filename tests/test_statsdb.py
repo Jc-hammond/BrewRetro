@@ -32,9 +32,10 @@ class WorkerSqlTests(unittest.TestCase):
     def test_block_found_and_complete(self):
         self.assertEqual(self.text.count(statsdb.BEGIN), 1)
         self.assertEqual(self.text.count(statsdb.END), 1)
-        self.assertEqual(len(self.schema), 5)
+        self.assertEqual(len(self.schema), 6)
         self.assertEqual(set(self.sql), {"rateGet", "rateBump", "markInsert", "playBump", "likeAdd", "likeRemove",
-                                         "likeCount", "statsPlays", "statsLikes", "pruneMarks", "pruneRates"})
+                                         "likeCount", "statsPlays", "statsLikes", "pruneMarks", "pruneRates",
+                                         "usageAdd", "usageAlert", "emailCount"})
         # Nothing in the block was skipped by the parser: every quoted string was read.
         code = "\n".join(l for l in statsdb.sql_block(self.text).splitlines() if not l.strip().startswith("//"))
         self.assertEqual(code.count("'"), 2 * (len(self.schema) + len(self.sql)))
@@ -57,6 +58,9 @@ class WorkerSqlTests(unittest.TestCase):
             "statsLikes": (),
             "pruneMarks": ("2026-11-11",),
             "pruneRates": ("2026-11-11",),
+            "usageAdd": ("2026-11-13", 20),
+            "usageAlert": ("2026-11-13", 50),
+            "emailCount": ("2026-11-13", 30),
         }
         self.assertEqual(set(params), set(self.sql))
         for name, stmt in self.sql.items():
@@ -94,6 +98,31 @@ class WorkerSqlTests(unittest.TestCase):
         self.assertIsNone(conn.execute(q["rateGet"], ("2026-11-13", "k", "play")).fetchone())
         self.assertEqual(conn.execute(q["pruneMarks"], ("2026-11-11",)).rowcount, 1)
         self.assertEqual(conn.execute(q["pruneRates"], ("2026-11-14",)).rowcount, 1)
+
+    def test_usage_and_email_cap_semantics(self):
+        """What the worker's usage alerts rely on (they run only in the worker, so only the SQL is tested here)."""
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        for stmt in self.schema:
+            conn.execute(stmt)
+        q = self.sql
+
+        def add(day):
+            return dict(conn.execute(q["usageAdd"], (day, 20)).fetchone())
+
+        self.assertEqual(add("2026-11-13"), {"requests": 20, "alerted": 0})
+        self.assertEqual(add("2026-11-13"), {"requests": 40, "alerted": 0})
+        self.assertEqual(add("2026-11-14"), {"requests": 20, "alerted": 0}, "a new UTC day starts again")
+        self.assertEqual(conn.execute(q["usageAlert"], ("2026-11-13", 50)).rowcount, 1)
+        self.assertEqual(conn.execute(q["usageAlert"], ("2026-11-13", 50)).rowcount, 0, "one alert per threshold")
+        self.assertEqual(conn.execute(q["usageAlert"], ("2026-11-13", 80)).rowcount, 1)
+        self.assertEqual(conn.execute(q["usageAlert"], ("2026-11-13", 50)).rowcount, 0, "never back down")
+        self.assertEqual(add("2026-11-13")["alerted"], 80)
+        sent = [conn.execute(q["emailCount"], ("2026-11-15", 3)).rowcount for _ in range(5)]
+        self.assertEqual(sent, [1, 1, 1, 0, 0], "the first email makes the row; the cap stops the fourth")
+        self.assertEqual(conn.execute(q["emailCount"], ("2026-11-15", 4)).rowcount, 1, "a higher cap allows one more")
+        row = conn.execute("SELECT requests, alerted, emails FROM usage_days WHERE day = '2026-11-15'").fetchone()
+        self.assertEqual(tuple(row), (0, 0, 4))
 
     def test_parser_rejects_missing_or_duplicate_markers(self):
         with self.assertRaises(statsdb.SqlBlockError):

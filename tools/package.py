@@ -5,7 +5,8 @@
     python3 tools/package.py                  # a zip (brew-retro-site.zip) for a manual upload
     python3 tools/package.py --output /tmp/site.zip --site-dir path/to/site
 
-Both forms hold the same files at their root (index.html, games.json, _worker.js, ...). The zip
+Both forms hold the same files at their root (index.html, games.json, and the Cloudflare files
+_worker.js, _routes.json and _headers, which only work there). The zip
 is written in sorted order with fixed timestamps, so the same site always gives the same zip;
 the folder must not exist yet, or must be empty. Skipped: .DS_Store files, and
 __pycache__ and dev/ folders (dev/ holds browser test helpers that tools/serve.py serves locally
@@ -28,6 +29,9 @@ SKIP_FILES = {".DS_Store"}
 SKIP_DIRS = {"__pycache__", "dev"}
 LOCAL_DATA_DIRS = {".local", "_pending"}
 WORKER = "_worker.js"
+# Files Cloudflare Pages reads only at the root of the deployment: the worker, which paths run
+# it, and the static files' headers.
+ROOT_FILES = (WORKER, "_routes.json", "_headers")
 DATABASE_SUFFIXES = (".sqlite3", ".sqlite", ".db")
 DATABASE_SIDE_FILES = ("-journal", "-wal", "-shm")
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
@@ -137,8 +141,9 @@ def checked_files(site_dir: str, output: str) -> List[Tuple[str, str]]:
         raise PackageError("Validation failed, not packaging:\n" + format_report(report))
     files = collect(site_dir)
     names = [n for n, _ in files]
-    if os.path.isfile(os.path.join(site_dir, WORKER)) and WORKER not in names:
-        raise PackageError(f"{WORKER} exists but would not be at the root of the output.")
+    for name in ROOT_FILES:
+        if os.path.isfile(os.path.join(site_dir, name)) and name not in names:
+            raise PackageError(f"{name} exists but would not be at the root of the output.")
     return files
 
 
@@ -154,8 +159,9 @@ def package(site_dir: str, output: str) -> Tuple[int, int]:
     size = write_zip(files, output)
     with zipfile.ZipFile(output) as z:
         written = z.namelist()
-    if os.path.isfile(os.path.join(site_dir, WORKER)) and WORKER not in written:
-        raise PackageError(f"{WORKER} is missing from the root of {output}.")
+    for name in ROOT_FILES:
+        if os.path.isfile(os.path.join(site_dir, name)) and name not in written:
+            raise PackageError(f"{name} is missing from the root of {output}.")
     return len(written), size
 
 

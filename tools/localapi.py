@@ -9,11 +9,19 @@ returns. Same routes, check order, status codes and error codes as production; s
     KV rep:<id> keys                    <pending dir>/reports/<id>.json
     D1 database DB                      a sqlite3 file running the worker's own SQL (statsdb.py)
     secret ADMIN_TOKEN                  env BREW_RETRO_ADMIN_TOKEN (default dev-token-local-only)
+    var ADMIN_HOST                      serve.py --admin-host (default: none, admin on any host)
     KV rate-limit counters              in memory, reset when the server restarts
     the moderation word lists           read from the worker's MODERATION block (moderation.py)
+    publishing as a commit on GitHub    add_game.py's edit of the local site folder (no git)
+    owner emails and usage alerts       not sent
+
+The sign-in cookie, its HMAC and the Origin rule are the worker's; the server is plain http on
+127.0.0.1, so the cookie is never marked Secure here.
 """
 
+import datetime
 import email.message
+import hashlib
 import hmac
 import json
 import os
@@ -26,29 +34,36 @@ import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Tuple
+from urllib.parse import urlsplit
 
+import add_game
 from catalog import CatalogError, load_games, read_catalog_text, rom_shas_of, slugs_of
 from files import atomic_write_text
 from moderation import WordFilter
 from rules import (
-    ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN, BAN_BODY_MAX, BAN_REASON_MAX, EMAIL_MAX, EMAIL_RE, QUEUE_MAX,
-    REPORT_BODY_MAX, REPORT_DETAILS_MAX, REPORT_DETAILS_MIN, REPORT_REASONS, REPORTS_OPEN_MAX,
-    REPORTS_PER_DAY, SHA256_RE, STATS_BODY_MAX, STATS_MAX_AGE, SUBMISSION_BODY_MAX, SUBMISSIONS_PER_DAY,
-    client_day_hash, is_valid_id, is_valid_slug, is_valid_voter, iso_timestamp, new_submission_id, utc_day,
+    ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN, BAN_BODY_MAX, BAN_REASON_MAX, EMAIL_MAX, EMAIL_RE, PUBLISH_BODY_MAX,
+    QUEUE_MAX, REPORT_BODY_MAX, REPORT_DETAILS_MAX, REPORT_DETAILS_MIN, REPORT_REASONS, REPORTS_OPEN_MAX,
+    REPORTS_PER_DAY, SESSION_BODY_MAX, SESSION_COOKIE, SESSION_LABEL, SESSION_MAX_AGE_S, SHA256_RE, SLUG_MAX,
+    STATS_BODY_MAX, STATS_MAX_AGE, SUBMISSION_BODY_MAX, SUBMISSIONS_PER_DAY, client_day_hash, is_valid_id,
+    is_valid_slug, is_valid_voter, iso_timestamp, new_submission_id, utc_day,
 )
 from statsdb import StatsStore
 from submission import (
     SubmissionError, build_record, check_cover, check_meta, check_rom, check_rom_title, clean_text, js_length, js_trim,
-    summary,
+    record_meta, summary,
 )
 
 DEFAULT_TOKEN = "dev-token-local-only"
 
-ROUTE_ITEM = re.compile(r"^/api/admin/submissions/([^/]+)(/rom|/cover)?$")
+ROUTE_ITEM = re.compile(r"^/api/admin/submissions/([^/]+)(/rom|/cover|/publish)?$")
 ROUTE_BAN = re.compile(r"^/api/admin/bans/([^/]+)$")
 ROUTE_REPORT = re.compile(r"^/api/admin/reports/([^/]+)$")
 REPORT_FIELDS = ("slug", "reason", "details", "contactEmail", "website")
 BEARER_RE = re.compile(r"^Bearer[ ]+(\S+)\s*\Z")
+SESSION_VALUE_RE = re.compile(r"^(\d{1,16})\.([0-9a-f]{64})\Z")
+SAFE_METHODS = ("GET", "HEAD")
+LOCAL_HOSTNAMES = ("localhost", "127.0.0.1", "::1")  # as urlsplit gives them (no IPv6 brackets)
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 INTERNAL_MESSAGE = "Something went wrong on our side. Please try again later."
 ROM_BANNED = "This ROM was removed from the library and can't be submitted again."
 
@@ -140,6 +155,31 @@ def parse_multipart(content_type: str, body: bytes) -> Dict[str, Tuple[bytes, Op
         if isinstance(name, str) and name not in parts:
             parts[name] = (chunk[split + 4:], filename if isinstance(filename, str) else None)
         pos = end + 2 + len(delim)
+
+
+def session_value(token: str, expiry_ms: int) -> str:
+    """A sign-in cookie value that expires at `expiry_ms`, as the worker's sessionValue."""
+    sig = hmac.new(token.encode("utf-8"), f"{SESSION_LABEL}:{expiry_ms}".encode("utf-8"), hashlib.sha256)
+    return f"{expiry_ms}.{sig.hexdigest()}"
+
+
+def is_valid_session(value: Optional[str], token: str, now_ms: int) -> bool:
+    """True for a cookie value signed with `token` that has not expired (and is not from the future)."""
+    m = SESSION_VALUE_RE.match(value or "")
+    if not m:
+        return False
+    expiry = int(m.group(1))
+    if expiry <= now_ms or expiry > now_ms + SESSION_MAX_AGE_S * 1000:
+        return False
+    return hmac.compare_digest(session_value(token, expiry), value or "")
+
+
+def read_cookie(headers: Mapping[str, str], name: str) -> Optional[str]:
+    for part in (headers.get("Cookie") or "").split(";"):
+        key, sep, value = part.partition("=")
+        if sep and key.strip() == name:
+            return value.strip()
+    return None
 
 
 class SubmissionStore:
@@ -298,16 +338,20 @@ class LocalApi:
     """Routes, checks and answers for every /api/ path."""
 
     def __init__(self, site_dir: str, pending_dir: str, admin_token: Optional[str],
-                 stats: Optional[StatsStore], words: WordFilter) -> None:
+                 stats: Optional[StatsStore], words: WordFilter, admin_host: Optional[str] = None,
+                 now: Callable[[], float] = time.time) -> None:
         self.site_dir = site_dir
         self.submissions = SubmissionStore(pending_dir)
         self.bans = BanStore(pending_dir)
         self.reports = ReportStore(pending_dir)
         self.admin_token = admin_token or ""
+        self.admin_host = admin_host.strip().lower() if admin_host and admin_host.strip() else None
         self.stats = stats
         self.words = words
+        self.now = now
         # Daily counters: "rl:<day>:<client hash>" (submissions), "rlr:<day>:<client hash>" (reports).
         self.rate: Dict[str, int] = {}
+        self.publish_lock = threading.Lock()  # one catalog edit at a time
 
     def close(self) -> None:
         if self.stats is not None:
@@ -339,6 +383,8 @@ class LocalApi:
         if path == "/api/reports":
             _allow(req.method, "POST")
             return self._report(req)
+        if path == "/api/admin/session":
+            return self._session(req)
         if path == "/api/admin/submissions":
             _allow(req.method, "GET")
             self._authorize(req)
@@ -366,16 +412,18 @@ class LocalApi:
         m = ROUTE_ITEM.match(path)
         if m:
             sub_id, part = m.group(1), m.group(2)
-            _allow(req.method, "GET" if part else "GET, DELETE")
+            _allow(req.method, "POST" if part == "/publish" else "GET" if part else "GET, DELETE")
             self._authorize(req)
             if not is_valid_id(sub_id):
                 raise ApiError(404, "not_found", "No such submission.")
+            if part == "/publish":
+                return self._publish(req, sub_id)
             return self._admin_item(req.method, sub_id, part)
         raise ApiError(404, "not_found", "No such API route.")
 
     # --- POST /api/submissions -------------------------------------------------------------
     def _rate_key(self, client: str, prefix: str = "rl") -> str:
-        day = utc_day(time.time())
+        day = utc_day(self.now())
         return f"{prefix}:{day}:" + client_day_hash(client, day)
 
     def _submit(self, req: Request) -> Response:
@@ -447,7 +495,7 @@ class LocalApi:
             sub_id = new_submission_id()
             while store.exists(sub_id):
                 sub_id = new_submission_id()
-            store.save(build_record(sub_id, iso_timestamp(time.time()), meta, info, len(cover), flags), rom, cover)
+            store.save(build_record(sub_id, iso_timestamp(self.now()), meta, info, len(cover), flags), rom, cover)
             self.rate[key] = self.rate.get(key, 0) + 1
         return json_response(201, {"id": sub_id})
 
@@ -487,7 +535,7 @@ class LocalApi:
                 raise ApiError(503, "queue_full", "Too many reports are waiting right now. Please try again in a few days.")
             # 6. Store and count.
             rep_id = new_submission_id()
-            report: Dict[str, Any] = {"id": rep_id, "receivedAt": iso_timestamp(time.time()), "slug": slug,
+            report: Dict[str, Any] = {"id": rep_id, "receivedAt": iso_timestamp(self.now()), "slug": slug,
                                       "reason": reason, "details": details}
             if email is not None:
                 report["contactEmail"] = email
@@ -532,23 +580,61 @@ class LocalApi:
         if not SHA256_RE.match(sha):
             raise ApiError(400, "invalid_field", "sha256 must be the ROM's SHA-256: 64 hex characters.", "sha256")
         reason = clean_text(body, "reason", "Reason", 0, BAN_REASON_MAX)
-        ban: Dict[str, Any] = {"at": iso_timestamp(time.time())}
+        ban: Dict[str, Any] = {"at": iso_timestamp(self.now())}
         if reason is not None:
             ban["reason"] = reason
         self.bans.put(sha, ban)
         return json_response(200, {"banned": True})
 
-    # --- /api/admin/submissions ------------------------------------------------------------
-    def _authorize(self, req: Request) -> None:
+    # --- admin sign-in -----------------------------------------------------------------------
+    def _token(self) -> str:
         token = self.admin_token
         if len(token) < ADMIN_TOKEN_MIN:
             raise ApiError(503, "admin_disabled",
                            f"Admin routes are off: set {ADMIN_TOKEN_ENV} to at least {ADMIN_TOKEN_MIN} characters.")
-        header = req.headers.get("Authorization") or ""
-        match = BEARER_RE.match(header)
-        given = match.group(1) if match else ""
-        if not hmac.compare_digest(given.encode("utf-8"), token.encode("utf-8")):
+        return token
+
+    def _on_admin_host(self, req: Request) -> bool:
+        return self.admin_host is None or _hostname(req) == self.admin_host
+
+    def _authorize(self, req: Request) -> None:
+        """The Bearer token, or a valid sign-in cookie on the admin host; a cookie alone may change
+        things only from the page's own origin."""
+        token = self._token()
+        header = req.headers.get("Authorization")
+        if header is not None:
+            match = BEARER_RE.match(header)
+            given = match.group(1) if match else ""
+            if not hmac.compare_digest(given.encode("utf-8"), token.encode("utf-8")):
+                raise ApiError(401, "unauthorized", "Missing or wrong admin token.")
+            return
+        cookie = read_cookie(req.headers, SESSION_COOKIE) if self._on_admin_host(req) else None
+        if not is_valid_session(cookie, token, int(self.now() * 1000)):
             raise ApiError(401, "unauthorized", "Missing or wrong admin token.")
+        if req.method not in SAFE_METHODS:
+            _require_own_origin(req)
+
+    def _session(self, req: Request) -> Response:
+        """GET: am I signed in? POST {token}: sign in. DELETE: sign out."""
+        _allow(req.method, "GET, POST, DELETE")
+        token = self._token()
+        if not self._on_admin_host(req):
+            raise ApiError(404, "not_found", "No such API route.")
+        signed_in = {"signedIn": True, "publishing": True}  # local publishing is always on
+        if req.method == "GET":
+            self._authorize(req)
+            return json_response(200, signed_in)
+        _require_own_origin(req)
+        if req.method == "DELETE":
+            return json_response(200, {"signedIn": False}, {"Set-Cookie": _session_cookie(req, "", 0)})
+        body = _read_json_object(req, SESSION_BODY_MAX, ("token",))
+        given = body.get("token") if isinstance(body.get("token"), str) else ""
+        if not hmac.compare_digest(given.encode("utf-8"), token.encode("utf-8")):
+            raise ApiError(401, "unauthorized", "That is not the admin token.")
+        value = session_value(token, int(self.now() * 1000) + SESSION_MAX_AGE_S * 1000)
+        return json_response(200, signed_in, {"Set-Cookie": _session_cookie(req, value, SESSION_MAX_AGE_S)})
+
+    # --- /api/admin/submissions ------------------------------------------------------------
 
     def _summaries(self) -> List[Dict[str, Any]]:
         store = self.submissions
@@ -573,6 +659,55 @@ class LocalApi:
         if data is None:
             raise missing
         return Response(200, data, ctype)
+
+    # --- POST /api/admin/submissions/<id>/publish ------------------------------------------
+    def _publish(self, req: Request, sub_id: str) -> Response:
+        """The worker publishes as a commit on GitHub; here add_game.py edits the site folder,
+        with the same checks, order, answers and clean-up (and no git)."""
+        slug, added_at = _publish_body(req, self.now())
+        store = self.submissions
+        record, rom, cover = store.record(sub_id), store.file(sub_id, "rom.gbc"), store.file(sub_id, "cover.png")
+        if record is None or rom is None or cover is None:
+            raise ApiError(404, "not_found", "No such submission.")
+
+        def unfit(why: str) -> ApiError:
+            return ApiError(422, "invalid_submission", f"This submission can't be published: {why}")
+
+        want = record.get("rom") if isinstance(record.get("rom"), dict) else {}
+        sha = hashlib.sha256(rom).hexdigest()
+        if want.get("sha256") != sha or want.get("sizeBytes") != len(rom):
+            raise unfit("the stored ROM does not match its record.")
+        try:
+            check_rom(rom)
+            check_cover(cover)
+            meta = check_meta(record_meta(record))  # without the word lists, as review.py
+        except SubmissionError as e:
+            raise unfit(f"{e.field}: {e.message}")
+        if slug is None:
+            slug = add_game.slugify(meta["title"])
+        if not slug:
+            raise ApiError(400, "invalid_field", "Couldn't make a URL name from this title; enter one.", "slug")
+
+        with self.publish_lock:
+            try:
+                games = load_games(read_catalog_text(self.site_dir))
+            except CatalogError as e:
+                raise ApiError(502, "publish_failed", f"games.json is not a valid catalog: {e}")
+            live = rom_shas_of(games).get(sha)
+            if live is not None:  # published before; finish the clean-up
+                store.delete(sub_id)
+                return json_response(200, {"published": True, "slug": live, "commit": None, "alreadyPublished": True})
+            if slug in slugs_of(games) or os.path.exists(os.path.join(self.site_dir, "games", slug)):
+                raise ApiError(409, "slug_taken", f'The URL name "{slug}" is already used in the catalog; choose another.',
+                               "slug")
+            fields = add_game.fields_from_meta(meta, added_at, slug)
+            try:
+                plan = add_game.plan_game(self.site_dir, fields, rom, "rom.gbc", cover, f"submission {sub_id}")
+            except (add_game.AddError, CatalogError) as e:
+                raise unfit(str(e).strip())
+            add_game.apply(plan, self.site_dir)
+            store.delete(sub_id)
+        return json_response(200, {"published": True, "slug": slug, "commit": None, "alreadyPublished": False})
 
     # --- /api/stats, /api/plays, /api/likes ------------------------------------------------
     def _stats_store(self) -> StatsStore:
@@ -613,6 +748,40 @@ class LocalApi:
             return slugs_of(load_games(read_catalog_text(self.site_dir)))
         except CatalogError as e:
             raise ApiError(500, "internal", f"Could not read the catalog: {e}")
+
+
+def _hostname(req: Request) -> str:
+    return (urlsplit("http://" + (req.headers.get("Host") or "")).hostname or "").lower()
+
+
+def _require_own_origin(req: Request) -> None:
+    """A cookie-only change must come from the page's own origin (serve.py is plain http)."""
+    if req.headers.get("Origin") != "http://" + (req.headers.get("Host") or ""):
+        raise ApiError(403, "bad_origin", "This request must come from the admin page itself.")
+
+
+def _session_cookie(req: Request, value: str, max_age: int) -> str:
+    secure = "" if _hostname(req) in LOCAL_HOSTNAMES else "; Secure"
+    return f"{SESSION_COOKIE}={value}; Path=/api/admin; Max-Age={max_age}; HttpOnly{secure}; SameSite=Strict"
+
+
+def _publish_body(req: Request, now: float) -> Tuple[Optional[str], str]:
+    """(slug or None, addedAt) from the optional JSON body; an empty POST is the same as {}."""
+    has_body = req.headers.get("Content-Type") is not None or req.headers.get("Content-Length") not in (None, "0")
+    body = _read_json_object(req, PUBLISH_BODY_MAX, ("slug", "addedAt")) if has_body else {}
+    slug = body.get("slug")
+    if "slug" in body and not is_valid_slug(slug):
+        raise ApiError(400, "invalid_field", "The URL name must be lowercase letters, digits and single hyphens, "
+                       f"at most {SLUG_MAX} characters.", "slug")
+    added_at = body.get("addedAt", utc_day(now))
+    try:
+        ok = isinstance(added_at, str) and DATE_RE.match(added_at) is not None \
+            and datetime.date.fromisoformat(added_at).isoformat() == added_at
+    except ValueError:
+        ok = False
+    if not ok:
+        raise ApiError(400, "invalid_field", "addedAt must be a real date as YYYY-MM-DD.", "addedAt")
+    return slug, added_at
 
 
 def _unknown_game() -> ApiError:

@@ -58,11 +58,12 @@ class ApiServerCase(TempDirTestCase):
     """Starts serve.py on a free port with one catalog game ("old-game", ROM `live_rom`).
 
     `self.api` is the server's LocalApi; `self.pending` its pending folder. Subclasses set
-    `token` (admin token, None for unset) and `stats_db` ("" to run without stats).
+    `token` (admin token, None for unset), `stats_db` ("" to run without stats) and `admin_host`.
     """
 
     token: Optional[str] = TOKEN
     stats_db: Optional[str] = None
+    admin_host: Optional[str] = None
 
     def setUp(self) -> None:
         super().setUp()
@@ -71,7 +72,7 @@ class ApiServerCase(TempDirTestCase):
         self.live_rom = make_rom(seed=9)
         write_site(self.site, [(make_entry("old-game", self.live_rom), self.live_rom, make_png())])
         self.server, self.api = serve.make_server(self.site, 0, self.pending, self.token, QuietHandler,
-                                                  stats_db=self.stats_db)
+                                                  stats_db=self.stats_db, admin_host=self.admin_host)
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
         self.addCleanup(self.api.close)
         self.addCleanup(self.server.server_close)

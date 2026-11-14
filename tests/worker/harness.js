@@ -5,6 +5,17 @@
 // Cache-busted dynamic import so a reload always tests the current file.
 export const W = await import(`../../site/_worker.js?v=${Date.now()}`);
 
+// A browser drops Set-Cookie from every Response it builds (the Workers runtime keeps it), so
+// Responses remember the Headers they were made with, where it survives; setCookieOf reads it.
+const NativeResponse = globalThis.Response;
+globalThis.Response = class extends NativeResponse {
+  constructor(body, init) {
+    super(body, init);
+    this.builtHeaders = init && init.headers instanceof Headers ? init.headers : null;
+  }
+};
+export const setCookieOf = (res) => (res.builtHeaders ? res.builtHeaders.get('Set-Cookie') : null);
+
 // ---------------------------------------------------------------------------------------------
 // Tiny runner
 // ---------------------------------------------------------------------------------------------
@@ -111,6 +122,259 @@ export class FakeKV {
   keysWith(prefix) { return [...this.map.keys()].filter((k) => k.startsWith(prefix)); }
 }
 
+/** In-memory D1 stand-in. Only the exact statements exported from the worker's SQL block run. */
+export class FakeD1 {
+  constructor() {
+    this.tables = null; // null until the schema has run
+    this.log = []; // every executed SQL string
+    this.batches = 0;
+    this.failWith = null;
+    this.failOn = null; // SQL string that throws
+  }
+  prepare(sql) {
+    const db = this;
+    const make = (params) => ({
+      sql,
+      params,
+      bind: (...args) => make(args),
+      run: async () => db._single(sql, params),
+      all: async () => db._single(sql, params),
+      first: async (col) => {
+        const r = await db._single(sql, params);
+        const row = r.results && r.results.length ? r.results[0] : null;
+        if (row === null) return null;
+        return col === undefined ? row : row[col];
+      },
+    });
+    return make([]);
+  }
+  async batch(stmts) {
+    this.batches++;
+    const snapshot = this._snapshot();
+    try {
+      return stmts.map((s) => this._exec(s.sql, s.params));
+    } catch (err) {
+      this._restore(snapshot);
+      throw err;
+    }
+  }
+  async _single(sql, params) { return this._exec(sql, params); }
+  _snapshot() {
+    if (!this.tables) return null;
+    const t = this.tables;
+    return {
+      days: new Map([...t.days].map(([k, v]) => [k, { ...v }])), marks: new Map(t.marks), likes: new Set(t.likes),
+      rates: new Map(t.rates), usage: new Map([...t.usage].map(([k, v]) => [k, { ...v }])), created: t.created,
+    };
+  }
+  _restore(s) { this.tables = s; }
+  _need() { if (!this.tables) throw new Error('D1_ERROR: no such table'); return this.tables; }
+  /** The usage_days row for a day, created with its defaults. */
+  usageRow(day) {
+    const t = this._need();
+    if (!t.usage.has(day)) t.usage.set(day, { requests: 0, alerted: 0, emails: 0 });
+    return t.usage.get(day);
+  }
+  _exec(sql, p) {
+    this.log.push(sql);
+    if (this.failWith) throw this.failWith;
+    if (this.failOn === sql) throw new Error('D1_ERROR: injected failure');
+    const res = (results, changes = 0) => ({ success: true, results, meta: { changes, duration: 0, last_row_id: 0 } });
+    if (W.SQL_SCHEMA.includes(sql)) {
+      if (!this.tables) this.tables = { days: new Map(), marks: new Map(), likes: new Set(), rates: new Map(), usage: new Map(), created: 0 };
+      this.tables.created++;
+      return res([], 0);
+    }
+    const t = this._need();
+    for (const v of p) if (v === undefined) throw new Error('D1_TYPE_ERROR: undefined bound');
+    const SQLX = W.SQL;
+    switch (sql) {
+      case SQLX.rateGet: {
+        const k = `${p[0]}|${p[1]}|${p[2]}`;
+        return res(t.rates.has(k) ? [{ count: t.rates.get(k) }] : []);
+      }
+      case SQLX.rateBump: {
+        const k = `${p[0]}|${p[1]}|${p[2]}`;
+        t.rates.set(k, (t.rates.get(k) || 0) + 1);
+        return res([], 1);
+      }
+      case SQLX.markInsert: {
+        const k = `${p[0]}|${p[1]}|${p[2]}`; // slug, voter, day
+        if (t.marks.has(k)) return res([], 0);
+        t.marks.set(k, p[3]);
+        return res([], 1);
+      }
+      case SQLX.playBump: {
+        const [slug, day, voter, nonce] = p;
+        if (t.marks.get(`${slug}|${voter}|${day}`) !== nonce) return res([], 0);
+        const k = `${slug}|${day}`;
+        const row = t.days.get(k) || { slug, day, count: 0 };
+        row.count++;
+        t.days.set(k, row);
+        return res([], 1);
+      }
+      case SQLX.likeAdd: {
+        const k = `${p[0]}|${p[1]}`;
+        if (t.likes.has(k)) return res([], 0);
+        t.likes.add(k);
+        return res([], 1);
+      }
+      case SQLX.likeRemove: {
+        const k = `${p[0]}|${p[1]}`;
+        return res([], t.likes.delete(k) ? 1 : 0);
+      }
+      case SQLX.likeCount: {
+        let n = 0;
+        for (const k of t.likes) if (k.split('|')[0] === p[0]) n++;
+        return res([{ likes: n }]);
+      }
+      case SQLX.statsPlays: {
+        const by = new Map();
+        for (const r of t.days.values()) {
+          const e = by.get(r.slug) || { slug: r.slug, plays: 0, plays7d: 0 };
+          e.plays += r.count;
+          if (r.day >= p[0]) e.plays7d += r.count;
+          by.set(r.slug, e);
+        }
+        return res([...by.values()]);
+      }
+      case SQLX.statsLikes: {
+        const by = new Map();
+        for (const k of t.likes) { const s = k.split('|')[0]; by.set(s, (by.get(s) || 0) + 1); }
+        return res([...by].map(([slug, likes]) => ({ slug, likes })));
+      }
+      case SQLX.pruneMarks: {
+        let n = 0;
+        for (const k of [...t.marks.keys()]) if (k.split('|')[2] < p[0]) { t.marks.delete(k); n++; }
+        return res([], n);
+      }
+      case SQLX.pruneRates: {
+        let n = 0;
+        for (const k of [...t.rates.keys()]) if (k.split('|')[0] < p[0]) { t.rates.delete(k); n++; }
+        return res([], n);
+      }
+      case SQLX.usageAdd: {
+        const row = this.usageRow(p[0]);
+        row.requests += p[1];
+        return res([{ requests: row.requests, alerted: row.alerted }], 1);
+      }
+      case SQLX.usageAlert: {
+        const row = t.usage.get(p[0]);
+        if (!row || row.alerted >= p[1]) return res([], 0);
+        row.alerted = p[1];
+        return res([], 1);
+      }
+      case SQLX.emailCount: {
+        const row = this.usageRow(p[0]);
+        if (row.emails >= p[1]) return res([], 0);
+        row.emails++;
+        return res([], 1);
+      }
+      default:
+        throw new Error('FakeD1: unknown SQL ' + sql);
+    }
+  }
+  count(sql) { return this.log.filter((s) => s === sql).length; }
+}
+
+/**
+ * A GitHub repository behind the REST endpoints the worker publishes with: refs, commits, trees
+ * (kept as whole path -> blob maps), blobs and raw contents. Every request is recorded;
+ * `intercept(method, path, body)` may answer one instead (a Response) or change state first.
+ */
+export class FakeGitHub {
+  constructor({ repo = 'owner/repo', branch = 'main', files = {} } = {}) {
+    this.repo = repo;
+    this.branch = branch;
+    this.blobs = new Map(); // sha -> Uint8Array
+    this.trees = new Map(); // sha -> Map(path -> blob sha)
+    this.commits = new Map(); // sha -> { tree, parents, message }
+    this.requests = [];
+    this.intercept = null;
+    this.n = 0;
+    const tree = this._tree(new Map(Object.entries(files).map(([path, data]) => [path, this._blob(data)])));
+    this.refs = { [branch]: this._commit(tree, [], 'initial') };
+    this.fetch = this.fetch.bind(this);
+  }
+  _sha() { return (++this.n).toString(16).padStart(40, '0'); }
+  _blob(data) {
+    const sha = this._sha();
+    this.blobs.set(sha, typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data));
+    return sha;
+  }
+  _tree(map) { const sha = this._sha(); this.trees.set(sha, map); return sha; }
+  _commit(tree, parents, message) { const sha = this._sha(); this.commits.set(sha, { tree, parents, message }); return sha; }
+  get head() { return this.refs[this.branch]; }
+  /** path -> bytes at a commit (default: the branch head). */
+  files(commit = this.head) {
+    return new Map([...this.trees.get(this.commits.get(commit).tree)].map(([path, sha]) => [path, this.blobs.get(sha)]));
+  }
+  text(path, commit) { const b = this.files(commit).get(path); return b ? new TextDecoder().decode(b) : null; }
+  /** Another push to the branch, as if someone committed while a publish was running. */
+  pushElsewhere(path = 'README.md', content = 'changed elsewhere') {
+    const map = new Map(this.trees.get(this.commits.get(this.head).tree));
+    map.set(path, this._blob(content));
+    this.refs[this.branch] = this._commit(this._tree(map), [this.head], 'elsewhere');
+  }
+  async fetch(url, init = {}) {
+    const u = new URL(url);
+    const method = init.method || 'GET';
+    const body = init.body === undefined ? undefined : JSON.parse(init.body);
+    this.requests.push({ url: u.href, method, headers: init.headers || {}, body });
+    const prefix = `/repos/${this.repo}`;
+    assert(u.origin === 'https://api.github.com' && u.pathname.startsWith(prefix), 'GitHub URL ' + u.href);
+    const path = u.pathname.slice(prefix.length);
+    if (this.intercept) {
+      const answer = await this.intercept(method, path, body);
+      if (answer) return answer;
+    }
+    const reply = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
+    const notFound = () => reply(404, { message: 'Not Found' });
+    let m;
+    if (method === 'GET' && (m = /^\/git\/ref\/heads\/(.+)$/.exec(path))) {
+      return this.refs[m[1]] ? reply(200, { ref: `refs/heads/${m[1]}`, object: { sha: this.refs[m[1]], type: 'commit' } }) : notFound();
+    }
+    if (method === 'GET' && (m = /^\/git\/commits\/([0-9a-f]{40})$/.exec(path))) {
+      const c = this.commits.get(m[1]);
+      return c ? reply(200, { sha: m[1], tree: { sha: c.tree }, parents: c.parents.map((sha) => ({ sha })), message: c.message }) : notFound();
+    }
+    if (method === 'GET' && (m = /^\/contents\/(.+)$/.exec(path))) {
+      const ref = u.searchParams.get('ref');
+      if (!this.commits.has(ref)) return notFound();
+      const files = this.files(ref);
+      if (files.has(m[1])) {
+        assert(init.headers.Accept === 'application/vnd.github.raw+json', 'raw file reads');
+        return new Response(files.get(m[1]), { status: 200 });
+      }
+      const inside = [...files.keys()].filter((p) => p.startsWith(m[1] + '/'));
+      return inside.length ? reply(200, inside.map((p) => ({ path: p, type: 'file' }))) : notFound();
+    }
+    if (method === 'POST' && path === '/git/blobs') {
+      assert(body.encoding === 'base64', 'base64 blobs');
+      return reply(201, { sha: this._blob(Uint8Array.from(atob(body.content), (c) => c.charCodeAt(0))) });
+    }
+    if (method === 'POST' && path === '/git/trees') {
+      if (!this.trees.has(body.base_tree)) return reply(422, { message: 'base_tree not found' });
+      const map = new Map(this.trees.get(body.base_tree));
+      for (const e of body.tree) {
+        assert(e.mode === '100644' && e.type === 'blob', 'plain files');
+        map.set(e.path, e.content !== undefined ? this._blob(e.content) : e.sha);
+      }
+      return reply(201, { sha: this._tree(map) });
+    }
+    if (method === 'POST' && path === '/git/commits') {
+      return reply(201, { sha: this._commit(body.tree, body.parents, body.message) });
+    }
+    if (method === 'PATCH' && (m = /^\/git\/refs\/heads\/(.+)$/.exec(path))) {
+      assert(body.force === false, 'never a forced update');
+      if (this.commits.get(body.sha).parents[0] !== this.refs[m[1]]) return reply(422, { message: 'Update is not a fast forward' });
+      this.refs[m[1]] = body.sha;
+      return reply(200, { ref: `refs/heads/${m[1]}`, object: { sha: body.sha } });
+    }
+    return notFound();
+  }
+}
+
 export function makeCatalog(shas = []) {
   return { version: 1, games: shas.map((sha, i) => ({ slug: `g${i}`, title: `G${i}`, rom: { sha256: sha } })) };
 }
@@ -134,7 +398,14 @@ export function makeAssets(catalog = makeCatalog()) {
 }
 
 export const ADMIN_TOKEN = 'test-admin-token-0123456789';
+export const EMAIL_ENV = Object.freeze({
+  EMAIL_API_TOKEN: 'test-email-api-token',
+  EMAIL_API_URL: 'https://email.example/v1/send',
+  ALERT_EMAIL_TO: 'owner@example.com',
+  ALERT_EMAIL_FROM: 'Brew Retro <alerts@example.com>',
+});
 
+/** opts: clock, pageSize, catalog, discord (webhook set), email (EMAIL_ENV set), db (a FakeD1). */
 export function makeEnv(opts = {}) {
   const clock = opts.clock || makeClock();
   const env = {
@@ -143,6 +414,8 @@ export function makeEnv(opts = {}) {
     ADMIN_TOKEN,
   };
   if (opts.discord) env.DISCORD_WEBHOOK_URL = 'https://discord.example/api/webhooks/1/abc';
+  if (opts.email) Object.assign(env, EMAIL_ENV);
+  if (opts.db) env.DB = new FakeD1();
   return { env, clock };
 }
 
@@ -266,9 +539,30 @@ export function jsonPost(path, body, { ip = '203.0.113.7', contentType = 'applic
   return req;
 }
 
-/** `wordLists` replaces the real moderation lists for one call (the worker's test-only hook). */
-export async function call(req, env, { ctx = makeCtx(), clock, fetchFn, wordLists } = {}) {
-  const deps = {};
+/**
+ * A request as the admin page sends it: the sign-in cookie, the page's own Origin (or `origin`,
+ * null for none), on `host` (default the test origin's).
+ */
+export function cookieRequest(path, { method = 'GET', cookie, origin, host, json } = {}) {
+  const base = host ? `https://${host}` : ORIGIN;
+  const headers = {};
+  if (cookie !== undefined) headers.Cookie = `${W.SESSION_COOKIE}=${cookie}`;
+  const sendOrigin = origin === undefined ? base : origin;
+  if (sendOrigin !== null) headers.Origin = sendOrigin;
+  if (json === undefined) return fakeRequest(new Request(base + path, { method }), new Headers(headers));
+  headers['Content-Type'] = 'application/json';
+  const text = typeof json === 'string' ? json : JSON.stringify(json);
+  const req = fakeRequest(new Request(base + path, { method, body: text }), new Headers(headers));
+  req.headers.set('Content-Length', String(new TextEncoder().encode(text).length));
+  return req;
+}
+
+/**
+ * `wordLists` replaces the real moderation lists for one call (the worker's test-only hook).
+ * `random` drives the usage sample; by default nothing is sampled.
+ */
+export async function call(req, env, { ctx = makeCtx(), clock, fetchFn, wordLists, random = () => 1 } = {}) {
+  const deps = { random };
   if (clock) deps.now = clock.now;
   if (wordLists) deps.wordLists = wordLists;
   deps.fetch = fetchFn || (async () => { throw new Error('unexpected outbound fetch'); });

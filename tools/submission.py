@@ -276,6 +276,25 @@ def build_record(sub_id: str, received_at: str, meta: Dict[str, Any], info: gbro
     return record
 
 
+def record_meta(record: Dict[str, Any]) -> Dict[str, Any]:
+    """Turn a stored record back into upload-form fields so the same rules can be re-applied
+    (review.py approve and the local publish route; the worker's recordMeta)."""
+    creator = record.get("creator") if isinstance(record.get("creator"), dict) else {}
+    return {
+        "title": record.get("title"),
+        "description": record.get("description"),
+        "creatorName": creator.get("name"),
+        "creatorUrl": creator.get("url"),
+        "tags": record.get("tags"),
+        "sourceUrl": record.get("sourceUrl"),
+        "license": record.get("license"),
+        "concept": record.get("concept"),
+        "verifiedOnChromatic": record.get("verifiedOnChromatic"),
+        "contactEmail": record.get("contactEmail"),
+        "confirmOriginal": True,
+    }
+
+
 def summary(record: Dict[str, Any]) -> Dict[str, Any]:
     """The admin list item for a record."""
     rom = record.get("rom") or {}

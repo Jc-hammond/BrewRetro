@@ -1,4 +1,4 @@
-// The /api/admin/submissions routes: auth, id checks, list, record, files, delete.
+// The /api/admin/submissions routes: auth, id checks, list, record, files, delete (publish: publish.test.js).
 
 export default function register({
   W, test, assert, eq, ADMIN_TOKEN, makeEnv, makeCtx, makeRom, makePng, goodMeta, submitRequest,
@@ -20,6 +20,7 @@ export default function register({
     ['GET', `/api/admin/submissions/${id}/rom`],
     ['GET', `/api/admin/submissions/${id}/cover`],
     ['DELETE', `/api/admin/submissions/${id}`],
+    ['POST', `/api/admin/submissions/${id}/publish`],
   ];
 
   test('admin: token unset or shorter than 16 chars -> 503 admin_disabled on every route', async () => {

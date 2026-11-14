@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>Admin — Brew Retro</title>
+  <script>try{var s=localStorage.getItem("brew-retro:shell");if(/^(inferno|leaf|bubblegum|volt|midnight)$/.test(s))document.documentElement.dataset.shell=s}catch(e){}</script>
+  <link rel="stylesheet" href="../assets/css/site.css">
+  <link rel="stylesheet" href="admin.css">
+  <link rel="icon" href="../assets/img/icon.svg" type="image/svg+xml">
+  <link rel="modulepreload" href="api.js">
+  <link rel="modulepreload" href="ui.js">
+  <link rel="modulepreload" href="signin.js">
+  <link rel="modulepreload" href="submissions.js">
+  <link rel="modulepreload" href="player.js">
+  <link rel="modulepreload" href="reports.js">
+  <link rel="modulepreload" href="bans.js">
+  <link rel="modulepreload" href="../assets/js/dom.js">
+  <link rel="modulepreload" href="../assets/js/format.js">
+  <link rel="modulepreload" href="../assets/js/contract.js">
+  <link rel="modulepreload" href="../assets/js/shell.js">
+  <link rel="modulepreload" href="../assets/js/storage.js">
+  <script type="module" src="admin.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to the review</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./"><svg class="wordmark" viewBox="0 0 59 11" width="118" height="22" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path class="wm-ink" d="M0 2h4v1h-4zM0 3h1v1h-1zM4 3h1v1h-1zM0 4h1v1h-1zM4 4h1v1h-1zM0 5h4v1h-4zM0 6h1v1h-1zM4 6h1v1h-1zM0 7h1v1h-1zM4 7h1v1h-1zM0 8h4v1h-4zM6 2h4v1h-4zM6 3h1v1h-1zM10 3h1v1h-1zM6 4h1v1h-1zM10 4h1v1h-1zM6 5h4v1h-4zM6 6h1v1h-1zM8 6h1v1h-1zM6 7h1v1h-1zM9 7h1v1h-1zM6 8h1v1h-1zM10 8h1v1h-1zM12 2h5v1h-5zM12 3h1v1h-1zM12 4h1v1h-1zM12 5h4v1h-4zM12 6h1v1h-1zM12 7h1v1h-1zM12 8h5v1h-5zM18 2h1v1h-1zM22 2h1v1h-1zM18 3h1v1h-1zM22 3h1v1h-1zM18 4h1v1h-1zM22 4h1v1h-1zM18 5h1v1h-1zM20 5h1v1h-1zM22 5h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM18 7h2v1h-2zM21 7h2v1h-2zM18 8h1v1h-1zM22 8h1v1h-1z"/><path class="wm-plate" d="M27 0h31v1h1v9h-1v1h-31v-1h-1v-9h1z"/><path class="wm-hub" d="M28 2h4v1h-4zM28 3h1v1h-1zM32 3h1v1h-1zM28 4h1v1h-1zM32 4h1v1h-1zM28 5h4v1h-4zM28 6h1v1h-1zM30 6h1v1h-1zM28 7h1v1h-1zM31 7h1v1h-1zM28 8h1v1h-1zM32 8h1v1h-1zM34 2h5v1h-5zM34 3h1v1h-1zM34 4h1v1h-1zM34 5h4v1h-4zM34 6h1v1h-1zM34 7h1v1h-1zM34 8h5v1h-5zM40 2h5v1h-5zM42 3h1v1h-1zM42 4h1v1h-1zM42 5h1v1h-1zM42 6h1v1h-1zM42 7h1v1h-1zM42 8h1v1h-1zM46 2h4v1h-4zM46 3h1v1h-1zM50 3h1v1h-1zM46 4h1v1h-1zM50 4h1v1h-1zM46 5h4v1h-4zM46 6h1v1h-1zM48 6h1v1h-1zM46 7h1v1h-1zM49 7h1v1h-1zM46 8h1v1h-1zM50 8h1v1h-1zM53 2h3v1h-3zM52 3h1v1h-1zM56 3h1v1h-1zM52 4h1v1h-1zM56 4h1v1h-1zM52 5h1v1h-1zM56 5h1v1h-1zM52 6h1v1h-1zM56 6h1v1h-1zM52 7h1v1h-1zM56 7h1v1h-1zM53 8h3v1h-3z"/></svg><span class="admin-mark">Admin</span></a>
+      <nav class="site-nav" aria-label="Admin" id="tabs" hidden>
+        <ul>
+          <li><a href="#submissions" data-tab="submissions">Submissions</a></li>
+          <li><a href="#reports" data-tab="reports">Reports</a></li>
+          <li><a href="#bans" data-tab="bans">Bans</a></li>
+          <li><button type="button" class="btn btn-small" id="sign-out">Sign out</button></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap admin">
+      <p class="admin-status" id="status" role="status" aria-live="polite"></p>
+
+      <section class="admin-signin" id="signin" aria-labelledby="signin-title" hidden>
+        <h1 id="signin-title">Sign in</h1>
+        <form id="signin-form" class="admin-card" novalidate>
+          <input type="text" name="username" value="Brew Retro admin" autocomplete="username" hidden>
+          <div class="field">
+            <label for="token">Admin token</label>
+            <p class="hint" id="token-hint">The <code>ADMIN_TOKEN</code> secret. You stay signed in on this browser for 7 days.</p>
+            <input type="password" id="token" name="password" autocomplete="current-password" required aria-describedby="token-hint signin-error" spellcheck="false">
+            <p class="field-error" id="signin-error"></p>
+          </div>
+          <button type="submit" class="btn btn-primary" id="signin-button">Sign in</button>
+        </form>
+      </section>
+
+      <div id="view" hidden></div>
+
+      <noscript>
+        <div class="state">
+          <p class="state-lcd">No script</p>
+          <h2>JavaScript is off</h2>
+          <p>The admin page runs in your browser. Turn on JavaScript, or use <code>tools/review.py</code>.</p>
+        </div>
+      </noscript>
+    </div>
+  </main>
+
+  <dialog class="admin-dialog" id="confirm" aria-labelledby="confirm-title">
+    <form method="dialog" class="admin-dialog-inner">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button type="submit" class="btn" value="cancel" id="confirm-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" value="ok" id="confirm-ok"></button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

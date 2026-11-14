@@ -67,6 +67,13 @@ REPORT_DETAILS_MAX = 500
 REPORTS_PER_DAY = 5
 REPORTS_OPEN_MAX = 200
 
+# The admin page. Must match the session and publishing constants at the top of site/_worker.js.
+SESSION_COOKIE = "brew_admin"
+SESSION_LABEL = "brew-retro admin session v1"
+SESSION_MAX_AGE_S = 7 * 24 * 60 * 60
+SESSION_BODY_MAX = 1024
+PUBLISH_BODY_MAX = 1024
+
 DAY_S = 86400
 _BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz"
 

@@ -1,13 +1,13 @@
 # Brew Retro
 
-A community library of original Game Boy Color homebrew for the ModRetro Chromatic. Visitors
-browse the games, play them in the browser, download the ROM, or copy a Codex prompt that
-installs a game on their Chromatic. Anyone can submit a game on `upload.html`; submissions wait
-in a private queue until you approve them from the command line. Play counts and likes are
-anonymous.
+A community library of original Game Boy Color homebrew for the ModRetro Chromatic, at
+https://playbrewretro.com. Visitors browse the games, play them in the browser, download the ROM,
+or copy a Codex prompt that installs a game on their Chromatic. Anyone can submit a game on
+`upload.html`; submissions wait in a private queue until you approve them on the admin page,
+https://admin.playbrewretro.com, or from the command line. Play counts and likes are anonymous.
 
 It is a static site (plain HTML, CSS and ES modules, no build step) plus one Cloudflare Pages
-worker, `site/_worker.js`, for the API. The owner tools need only Python 3.9.
+worker, `site/_worker.js`, for the API and the admin page. The owner tools need only Python 3.9.
 
 How it all fits together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -24,7 +24,7 @@ The local server also runs the whole API, so uploads, reports, play counts and l
 submissions are kept in `.local/<id>/`, ROM bans in `.local/bans.json`, reports in
 `.local/reports/` and stats in `.local/stats.sqlite3` (`--pending-dir` and `--stats-db` put them
 elsewhere). The local admin token is `dev-token-local-only` unless
-`BREW_RETRO_ADMIN_TOKEN` is set.
+`BREW_RETRO_ADMIN_TOKEN` is set; the admin page is http://127.0.0.1:8000/admin/.
 
 ### Add a game
 
@@ -51,8 +51,27 @@ To remove one: `python3 tools/remove_game.py <slug> --dry-run`, then `--yes`; it
 
 ### Review submissions
 
+Open https://admin.playbrewretro.com and sign in with the `ADMIN_TOKEN` secret (a password
+manager can keep it; you stay signed in on that browser for 7 days). The page lists pending
+submissions with their flags. Open one to see every field, the cover at 1x and enlarged, the ROM
+facts, and review.py's checklist; **Play it** runs the pending ROM in the site's own player.
+Then:
+
+- **Approve & publish** adds the game exactly as `review.py approve` would, as one commit to the
+  repository (optionally with your own URL name), and removes the submission. Cloudflare deploys
+  the commit a minute or two later. If GitHub was busy (409) or a step failed, press it again:
+  a game that already went in is never added twice.
+- **Reject** deletes the submission; **Reject & ban ROM** also refuses that exact ROM from then
+  on (with an optional private reason).
+
+The Reports tab lists open reports (open one for the details and the game's page, dismiss it when
+dealt with); the Bans tab lists banned ROMs and lifts bans. Every action asks first.
+
+New submissions and reports, and the daily request limit filling up, can be emailed to you (see
+One-time Cloudflare setup). The same work is still possible from the command line:
+
 ```bash
-export BREW_RETRO_URL=https://your-project.pages.dev
+export BREW_RETRO_URL=https://playbrewretro.com
 export BREW_RETRO_ADMIN_TOKEN='the ADMIN_TOKEN secret'
 python3 tools/review.py list
 python3 tools/review.py show <id>
@@ -105,12 +124,13 @@ python3 tools/package.py --dir dist
 ```
 
 It validates the catalog and writes the contents of `site/` to `dist/` (including
-`_worker.js`), leaving out `.DS_Store`, `__pycache__/` and the test-only `dev/` folders, and
+`_worker.js`, `_routes.json`, `_headers` and the admin page), leaving out `.DS_Store`, `__pycache__/` and the test-only `dev/` folders, and
 refusing if anything under `site/` looks like local data or a secret. A catalog that does not
 validate fails the build, so the previous version stays live. Watch a build under Workers & Pages
 → the project → Deployments.
 
-So approving a game is: `review.py approve`, preview it locally, commit, push.
+So approving a game is **Approve & publish** on the admin page (which makes the commit), or:
+`review.py approve`, preview it locally, commit, push.
 
 For a manual deploy without Git, `python3 tools/package.py` writes the same files as
 `brew-retro-site.zip`, which a drag-and-drop Pages project accepts under Create deployment.
@@ -125,16 +145,34 @@ Variables and Secrets), for Production and Preview if you use it:
 1. **KV namespace binding `SUBMISSIONS`**: create a namespace under Storage & Databases → KV and
    bind it. Without it, uploads answer 503 `storage_unavailable`.
 2. **D1 database binding `DB`**: create a database under Storage & Databases → D1 and bind it.
-   The worker creates its tables itself. Without it, play counts and likes are hidden and
-   everything else works.
+   The worker creates its tables itself. Without it, play counts and likes are hidden, no email
+   is sent, and everything else works.
 3. **Secret `ADMIN_TOKEN`**, at least 16 characters, for example from
-   `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. Keep a copy for
-   `BREW_RETRO_ADMIN_TOKEN`. Without it the admin routes answer 503 `admin_disabled`.
-4. Optional **`DISCORD_WEBHOOK_URL`**: a channel webhook that announces each new submission and
+   `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. Keep a copy in your password
+   manager (and in `BREW_RETRO_ADMIN_TOKEN` for `review.py`). Without it the admin routes answer
+   503 `admin_disabled`. Changing it signs every browser out of the admin page.
+4. **Custom domains** `playbrewretro.com` and `admin.playbrewretro.com` (Custom domains tab), and
+   the plain variable **`ADMIN_HOST`** = `admin.playbrewretro.com`, so the admin page and its
+   sign-in exist only there.
+5. **Publishing** from the admin page: a fine-grained GitHub token for this repository only with
+   Contents: Read and write, as secret **`GITHUB_TOKEN`**, and plain variable **`GITHUB_REPO`** =
+   `Jc-hammond/BrewRetro` (and **`GITHUB_BRANCH`** if it isn't `main`). Without them the page
+   still reviews and rejects, and says publishing isn't set up.
+6. **Email** (optional, all four or none): secret **`EMAIL_API_TOKEN`** (the provider's API key)
+   and plain variables **`EMAIL_API_URL`** (for Resend `https://api.resend.com/emails`; Cloudflare
+   Email Service, a paid feature, is
+   `https://api.cloudflare.com/client/v4/accounts/<account id>/email/sending/send`),
+   **`ALERT_EMAIL_TO`** and **`ALERT_EMAIL_FROM`** (a sender the provider has verified). You get
+   an email for each submission and report (at most 30 a day) and when the free plan's 100,000
+   daily requests are 50%, 80% and 100% used.
+7. Optional **`DISCORD_WEBHOOK_URL`**: a channel webhook that announces each new submission and
    report (never with a contact email or a report's details).
-5. Redeploy so the bindings take effect.
+8. Redeploy so the bindings take effect.
 
-To read the numbers, open `https://<your site>/api/stats`, or query the D1 console, for example
+`site/_routes.json` makes only `/api/*` and the admin page run the worker, so browsing and playing
+do not count against the daily limit; add any new worker route to it.
+
+To read the numbers, open https://playbrewretro.com/api/stats, or query the D1 console, for example
 `SELECT slug, SUM(count) AS plays FROM play_days GROUP BY slug ORDER BY plays DESC;`.
 
 ## Tests
@@ -147,7 +185,9 @@ These build their own ROMs in temporary folders and never change `site/`. The wo
 tests: run `python3 -m http.server 8131 --bind 127.0.0.1` at the project root and open
 http://localhost:8131/tests/worker/index.html; the page title reads `PASS n/n` when all pass.
 `tests/moderation-cases.json` holds text cases (with harmless placeholder words) that both the
-worker tests and the Python tests run, so the two copies of the word matcher cannot drift.
+worker tests and the Python tests run, so the two copies of the word matcher cannot drift;
+`tests/admin-cases.json` does the same for publishing (the exact `games.json` text and files a
+submission must become) and the sign-in cookie.
 
 ## Content rule
 
