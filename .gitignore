@@ -8,6 +8,7 @@
 
 # Build output and owner-only material
 brew-retro-site.zip
+dist/
 _backups/
 _incoming/
 

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Validate the site, then zip it for a Cloudflare Pages drag-and-drop deployment.
+"""Validate the site, then build what gets deployed to Cloudflare Pages.
 
-    python3 tools/package.py                  # writes brew-retro-site.zip at the project root
+    python3 tools/package.py --dir dist       # a folder: the build step Cloudflare runs on each push
+    python3 tools/package.py                  # a zip (brew-retro-site.zip) for a manual upload
     python3 tools/package.py --output /tmp/site.zip --site-dir path/to/site
 
-Files sit at the root of the zip (index.html, games.json, _worker.js, ...), in sorted order with
-fixed timestamps, so the same site always gives the same zip. Skipped: .DS_Store files, and
+Both forms hold the same files at their root (index.html, games.json, _worker.js, ...). The zip
+is written in sorted order with fixed timestamps, so the same site always gives the same zip;
+the folder must not exist yet, or must be empty. Skipped: .DS_Store files, and
 __pycache__ and dev/ folders (dev/ holds browser test helpers that tools/serve.py serves locally
 but that are never deployed). It refuses to package when validation fails, or when anything
 under the site folder looks like local data, a pending submission or a secret (.local, _pending,
@@ -14,6 +16,7 @@ under the site folder looks like local data, a pending submission or a secret (.
 
 import argparse
 import os
+import shutil
 import sys
 import zipfile
 from typing import List, Optional, Tuple
@@ -110,19 +113,44 @@ def write_zip(files: List[Tuple[str, str]], output: str) -> int:
     return os.path.getsize(output)
 
 
-def package(site_dir: str, output: str) -> Tuple[int, int]:
-    """Validate and write the zip. Returns (file count, zip size in bytes)."""
+def write_dir(files: List[Tuple[str, str]], out_dir: str) -> int:
+    """Copy the files into out_dir, which must be missing or empty. Returns the bytes written."""
+    if os.path.exists(out_dir) and (not os.path.isdir(out_dir) or os.listdir(out_dir)):
+        raise PackageError(f"{out_dir} already exists and is not an empty folder; remove it first.")
+    total = 0
+    for name, full in files:
+        target = os.path.join(out_dir, *name.split("/"))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(full, target)
+        total += os.path.getsize(target)
+    return total
+
+
+def checked_files(site_dir: str, output: str) -> List[Tuple[str, str]]:
+    """Validate the site and list what to deploy. output is where the result will be written."""
     if not os.path.isdir(site_dir):
         raise PackageError(f"No such folder: {site_dir}")
     if is_same_or_inside(output, site_dir):
-        raise PackageError("The zip must be written outside the site folder.")
+        raise PackageError("The output must be written outside the site folder.")
     report = validate_catalog(site_dir)
     if not report["ok"]:
         raise PackageError("Validation failed, not packaging:\n" + format_report(report))
     files = collect(site_dir)
     names = [n for n, _ in files]
     if os.path.isfile(os.path.join(site_dir, WORKER)) and WORKER not in names:
-        raise PackageError(f"{WORKER} exists but would not be at the root of the zip.")
+        raise PackageError(f"{WORKER} exists but would not be at the root of the output.")
+    return files
+
+
+def build_dir(site_dir: str, out_dir: str) -> Tuple[int, int]:
+    """Validate and write the deployable folder. Returns (file count, total bytes)."""
+    files = checked_files(site_dir, out_dir)
+    return len(files), write_dir(files, out_dir)
+
+
+def package(site_dir: str, output: str) -> Tuple[int, int]:
+    """Validate and write the zip. Returns (file count, zip size in bytes)."""
+    files = checked_files(site_dir, output)
     size = write_zip(files, output)
     with zipfile.ZipFile(output) as z:
         written = z.namelist()
@@ -133,28 +161,36 @@ def package(site_dir: str, output: str) -> Tuple[int, int]:
 
 def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Validate the site and zip it (files at the zip root) for a Cloudflare Pages upload.")
+        description="Validate the site and build what is deployed to Cloudflare Pages: a zip for a "
+                    "manual upload, or with --dir a folder for the automatic build.")
     parser.add_argument("--site-dir", default=DEFAULT_SITE_DIR,
                         help="site folder to package (default: the site/ folder next to tools/)")
     parser.add_argument("--output", default=DEFAULT_ZIP,
                         help="zip to write (default: brew-retro-site.zip at the project root)")
+    parser.add_argument("--dir", dest="out_dir", metavar="DIR",
+                        help="write a folder instead of a zip (it must not exist yet, or be empty)")
     return parser.parse_args(argv)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
+    target = args.out_dir or args.output
     try:
-        count, size = package(args.site_dir, args.output)
+        if args.out_dir:
+            count, size = build_dir(args.site_dir, args.out_dir)
+        else:
+            count, size = package(args.site_dir, args.output)
     except PackageError as e:
         print(str(e), file=sys.stderr)
         return 1
     except OSError as e:
-        print(f"Could not write the zip: {e}", file=sys.stderr)
+        print(f"Could not write {target}: {e}", file=sys.stderr)
         return 1
     has_worker = os.path.isfile(os.path.join(args.site_dir, WORKER))
-    print(f"Wrote {args.output}: {count} files, {size / 1024:.1f} KB"
+    print(f"Wrote {target}: {count} files, {size / 1024:.1f} KB"
           + (f" (includes {WORKER})" if has_worker else ""))
-    print("Upload it in the Cloudflare Pages dashboard: your project > Create deployment > drag the zip in.")
+    if not args.out_dir:
+        print("For a manual deploy: Cloudflare Pages dashboard > your project > Create deployment > drag the zip in.")
     return 0
 
 

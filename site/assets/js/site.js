@@ -3,7 +3,7 @@
 import { initShell } from './shell.js';
 
 /** The one contact address for reports, takedowns and submissions. */
-export const CONTACT_EMAIL = 'hello@example.com';
+export const CONTACT_EMAIL = 'connor@hmndstudios.com';
 
 export function mailto(subject, body) {
   const params = [];

@@ -72,6 +72,45 @@ class PackageTests(TempDirTestCase):
                     shutil.rmtree(os.path.join(self.site, rel.split("/")[0]))
         self.assertEqual(self.pack()[0], 0)
 
+    def build(self, out_dir):
+        return run_cli(package.main, ["--site-dir", self.site, "--dir", out_dir])
+
+    def listing(self, root):
+        found = []
+        for dirpath, _, names in os.walk(root):
+            for n in names:
+                found.append(os.path.relpath(os.path.join(dirpath, n), root).replace(os.sep, "/"))
+        return sorted(found)
+
+    def test_dir_build_holds_the_same_files_as_the_zip(self):
+        self.write("site/assets/js/dev/upload-stub.js", b"// test helper")
+        dist = self.path("dist")
+        code, out, err = self.build(dist)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.pack()[0], 0)
+        with zipfile.ZipFile(self.out) as z:
+            self.assertEqual(self.listing(dist), sorted(z.namelist()))
+        self.assertIn("_worker.js", os.listdir(dist))
+        self.assertEqual(read_bytes(os.path.join(dist, "_worker.js")), b"export default {};")
+        self.assertIn(dist, out)
+
+    def test_dir_build_refuses_a_folder_with_files_in_it_and_the_site_itself(self):
+        dist = self.path("dist")
+        os.makedirs(dist)
+        self.assertEqual(self.build(dist)[0], 0)          # an empty folder is fine
+        code, _, err = self.build(dist)                    # now it has a build in it
+        self.assertEqual(code, 1)
+        self.assertIn("remove it first", err)
+        code, _, err = self.build(os.path.join(self.site, "dist"))
+        self.assertEqual(code, 1)
+        self.assertIn("outside the site folder", err)
+
+    def test_dir_build_refuses_when_validation_fails(self):
+        os.remove(os.path.join(self.site, "games.json"))
+        dist = self.path("dist")
+        self.assertEqual(self.build(dist)[0], 1)
+        self.assertFalse(os.path.exists(dist))
+
     def test_dev_folders_are_left_out(self):
         self.write("site/assets/js/dev/upload-stub.js", b"// test helper")
         self.write("site/dev/notes.txt", b"local only")
