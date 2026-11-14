@@ -257,7 +257,7 @@ The catalog rules (8 MiB ROMs, `http:` links) are deliberately looser than the u
 | `tools/remove_game.py` | Remove a game's entry and folder; prints the `review.py ban` command for its ROM. |
 | `tools/gbrom.py` | Inspect ROM headers. |
 | `tools/review.py` | List, show, fetch, approve or reject (optionally banning) submissions, manage ROM bans, and read and dismiss reports on any deployment, using `BREW_RETRO_URL` and `BREW_RETRO_ADMIN_TOKEN`. |
-| `tools/package.py` | Validate, then write the deploy zip. |
+| `tools/package.py` | Validate, then write what is deployed: `dist/` for the automatic build, or a zip. |
 | `tools/serve.py` | Local preview with the whole API. |
 
 Libraries behind them: `catalog.py` (games.json text edits), `rules.py` (the shared limits and
@@ -294,12 +294,18 @@ the placeholder word lists from `tests/moderation-cases.json` through `handle()`
 
 ## Deploy
 
-1. `python3 tools/package.py` validates the catalog and writes `brew-retro-site.zip` at the
-   project root: the contents of `site/` at the zip root, sorted, with fixed timestamps. It leaves
-   out `.DS_Store`, `__pycache__/` and every `dev/` folder (except a game called `dev`), and refuses
-   to package if anything under `site/` looks like local data or a secret (`.local`, `_pending`,
-   `.env*`, `record.json`, `*.sqlite3`, `*.sqlite`, `*.db` and their journals).
-2. In the Cloudflare dashboard: Workers & Pages → the project → Create deployment → drop the zip.
+The Cloudflare Pages project is connected to the GitHub repository. Every push to `main` runs
+the build command `python3 tools/package.py --dir dist` and publishes `dist/`:
+
+1. `package.py` validates the catalog; a failure fails the build and the previous deployment
+   stays live.
+2. It copies the contents of `site/` to `dist/`, leaving out `.DS_Store`, `__pycache__/` and every
+   `dev/` folder (except a game called `dev`), and refuses if anything under `site/` looks like
+   local data or a secret (`.local`, `_pending`, `.env*`, `record.json`, `*.sqlite3`, `*.sqlite`,
+   `*.db` and their journals).
+
+Without `--dir` it writes the same files as `brew-retro-site.zip` (sorted, fixed timestamps) for
+a manual drag-and-drop deployment.
 
 One-time setup on the Pages project: a KV binding `SUBMISSIONS` (submissions, bans and reports), a D1 binding `DB`, a secret
 `ADMIN_TOKEN` (16+ characters) and, optionally, `DISCORD_WEBHOOK_URL`; redeploy after changing

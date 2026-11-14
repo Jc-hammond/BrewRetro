@@ -394,8 +394,7 @@ def cmd_approve(client: AdminClient, args: argparse.Namespace) -> int:
     print("Next steps:")
     print(f"  1. Preview: python3 tools/serve.py --port 8113{site_opt}  then open "
           f"http://127.0.0.1:8113/game.html?g={slug}")
-    print(f"  2. Package: python3 tools/package.py{site_opt}")
-    print("  3. Upload brew-retro-site.zip in the Cloudflare Pages dashboard (new deployment).")
+    print("  2. Commit the new game and push: Cloudflare Pages builds and deploys it.")
     return status
 
 

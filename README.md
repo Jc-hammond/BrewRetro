@@ -95,22 +95,32 @@ http://127.0.0.1:8000/upload.html, then use `BREW_RETRO_URL=http://127.0.0.1:800
 BREW_RETRO_ADMIN_TOKEN=dev-token-local-only python3 tools/review.py list`. Pass `--site-dir`
 to both tools to experiment on a copy of `site/`.
 
-### Package and deploy
+### Deploy
+
+Pushing to `main` on GitHub deploys the site. Cloudflare Pages is connected to the repository
+and runs this on every push:
 
 ```bash
-python3 tools/package.py
+python3 tools/package.py --dir dist
 ```
 
-This validates the catalog and writes `brew-retro-site.zip` with the contents of `site/` at
-the zip root (including `_worker.js`). It leaves out `.DS_Store`, `__pycache__/` and the
-test-only `dev/` folders, and refuses to package if anything under `site/` looks like local data
-or a secret. Then, in the Cloudflare dashboard: Workers & Pages → your project → Create
-deployment → drop in the zip.
+It validates the catalog and writes the contents of `site/` to `dist/` (including
+`_worker.js`), leaving out `.DS_Store`, `__pycache__/` and the test-only `dev/` folders, and
+refusing if anything under `site/` looks like local data or a secret. A catalog that does not
+validate fails the build, so the previous version stays live. Watch a build under Workers & Pages
+→ the project → Deployments.
+
+So approving a game is: `review.py approve`, preview it locally, commit, push.
+
+For a manual deploy without Git, `python3 tools/package.py` writes the same files as
+`brew-retro-site.zip`, which a drag-and-drop Pages project accepts under Create deployment.
 
 ## One-time Cloudflare setup
 
-On the Pages project (Settings → Bindings, and Settings → Variables and Secrets), for Production
-and Preview if you use it:
+The Pages project is created from the GitHub repository (Workers & Pages → Create → Pages →
+Import an existing Git repository) with build command `python3 tools/package.py --dir dist` and
+build output directory `dist`. Then, on the project (Settings → Bindings, and Settings →
+Variables and Secrets), for Production and Preview if you use it:
 
 1. **KV namespace binding `SUBMISSIONS`**: create a namespace under Storage & Databases → KV and
    bind it. Without it, uploads answer 503 `storage_unavailable`.

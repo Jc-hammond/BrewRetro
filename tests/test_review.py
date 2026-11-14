@@ -101,8 +101,7 @@ class ReviewTests(ApiServerCase):
         self.assertEqual(self.pending_ids(), [])  # remote deleted
         r = validate.validate_catalog(self.site)
         self.assertTrue(r["ok"], validate.format_report(r))
-        for line in ("Deleted the remote submission", "tools/serve.py", "tools/package.py",
-                     "brew-retro-site.zip"):
+        for line in ("Deleted the remote submission", "tools/serve.py", "Commit the new game and push"):
             self.assertIn(line, out)
         self.assertNotIn(TOKEN, out + err)
         # the private contact email never lands in site/
