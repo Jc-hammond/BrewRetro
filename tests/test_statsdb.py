@@ -35,7 +35,7 @@ class WorkerSqlTests(unittest.TestCase):
         self.assertEqual(len(self.schema), 6)
         self.assertEqual(set(self.sql), {"rateGet", "rateBump", "markInsert", "playBump", "likeAdd", "likeRemove",
                                          "likeCount", "statsPlays", "statsLikes", "pruneMarks", "pruneRates",
-                                         "usageAdd", "usageAlert", "emailCount"})
+                                         "usageAdd", "usageAlert", "emailCount", "usageGet"})
         # Nothing in the block was skipped by the parser: every quoted string was read.
         code = "\n".join(l for l in statsdb.sql_block(self.text).splitlines() if not l.strip().startswith("//"))
         self.assertEqual(code.count("'"), 2 * (len(self.schema) + len(self.sql)))
@@ -61,6 +61,7 @@ class WorkerSqlTests(unittest.TestCase):
             "usageAdd": ("2026-11-13", 20),
             "usageAlert": ("2026-11-13", 50),
             "emailCount": ("2026-11-13", 30),
+            "usageGet": ("2026-11-13",),
         }
         self.assertEqual(set(params), set(self.sql))
         for name, stmt in self.sql.items():
@@ -118,6 +119,8 @@ class WorkerSqlTests(unittest.TestCase):
         self.assertEqual(conn.execute(q["usageAlert"], ("2026-11-13", 80)).rowcount, 1)
         self.assertEqual(conn.execute(q["usageAlert"], ("2026-11-13", 50)).rowcount, 0, "never back down")
         self.assertEqual(add("2026-11-13")["alerted"], 80)
+        self.assertEqual(conn.execute(q["usageGet"], ("2026-11-13",)).fetchone()["requests"], 60, "the meter's read")
+        self.assertIsNone(conn.execute(q["usageGet"], ("2026-11-12",)).fetchone(), "no row: nothing sampled that day")
         sent = [conn.execute(q["emailCount"], ("2026-11-15", 3)).rowcount for _ in range(5)]
         self.assertEqual(sent, [1, 1, 1, 0, 0], "the first email makes the row; the cap stops the fourth")
         self.assertEqual(conn.execute(q["emailCount"], ("2026-11-15", 4)).rowcount, 1, "a higher cap allows one more")

@@ -29,7 +29,7 @@ export default function register({
     const { env, clock } = makeEnv();
     const r = await signIn(env, clock);
     eq(r.status, 200);
-    eq(r.body, { signedIn: true, publishing: false });
+    eq(r.body, { signedIn: true, publishing: false, publishTarget: null });
     const value = await W.sessionValue(ADMIN_TOKEN, T0 + WEEK_MS);
     eq(setCookieOf(r.res), `brew_admin=${value}; Path=/api/admin; Max-Age=604800; HttpOnly; Secure; SameSite=Strict`);
     assert(!JSON.stringify(r.body).includes(ADMIN_TOKEN) && !setCookieOf(r.res).includes(ADMIN_TOKEN), 'no token');
@@ -72,16 +72,16 @@ export default function register({
     }
   });
 
-  test('session: GET says signed in (and whether publishing is set up) or 401; DELETE clears the cookie', async () => {
+  test('session: GET says signed in (and where publishing goes, if set up) or 401; DELETE clears the cookie', async () => {
     const { env, clock } = makeEnv();
     expectError(await call(cookieRequest('/api/admin/session'), env, { clock }), 401, 'unauthorized');
     const cookie = await signedIn(env, clock);
     let r = await call(cookieRequest('/api/admin/session', { cookie, origin: null }), env, { clock });
-    eq([r.status, r.body], [200, { signedIn: true, publishing: false }]);
+    eq([r.status, r.body], [200, { signedIn: true, publishing: false, publishTarget: null }]);
     env.GITHUB_TOKEN = 'ghp_test';
     env.GITHUB_REPO = 'owner/repo';
     r = await call(adminRequest('/api/admin/session'), env, { clock });
-    eq([r.status, r.body], [200, { signedIn: true, publishing: true }], 'the Bearer token works too');
+    eq([r.status, r.body], [200, { signedIn: true, publishing: true, publishTarget: 'github' }], 'the Bearer token works too');
     r = await call(cookieRequest('/api/admin/session', { method: 'DELETE', cookie }), env, { clock });
     eq([r.status, r.body], [200, { signedIn: false }]);
     eq(setCookieOf(r.res), 'brew_admin=; Path=/api/admin; Max-Age=0; HttpOnly; Secure; SameSite=Strict');

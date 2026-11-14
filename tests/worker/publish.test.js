@@ -68,6 +68,18 @@ export default function register({
     eq(W.slugify('a'.repeat(60)), 'a'.repeat(48), 'no hyphen to cut at');
   });
 
+  test('publish: the admin page\'s live URL name (admin/slug.js) is the worker\'s slugify, and names the public address', async () => {
+    const page = await import(`../../site/admin/slug.js?v=${Date.now()}`);
+    const titles = [...good.map((c) => c.record.title), '★★★', '  --Hello,   World!--  ', 'a'.repeat(60),
+      'Café Ünïcode: Déjà Vu!', `${'word-'.repeat(12)}end`, 'Ⅻ Roman Ⅻ', 'tab\there', 'Ω'];
+    for (const t of titles) eq(page.slugify(t), W.slugify(t), t);
+    eq(page.slugProblem('star-hopper'), null);
+    for (const bad of ['', 'Star', 'a--b', '-a', 'a b', 'x'.repeat(49)]) assert(page.slugProblem(bad), bad);
+    const at = (href) => new URL(href);
+    eq(page.publicGameUrl('star-hopper', at('https://admin.playbrewretro.com/admin/')), 'https://playbrewretro.com/game.html?g=star-hopper');
+    eq(page.publicGameUrl('a', at('http://127.0.0.1:8000/admin/')), 'http://127.0.0.1:8000/game.html?g=a');
+  });
+
   test('publish: fixture cases through the whole route, committed exactly as add_game.py writes them', async () => {
     for (const c of CASES.cases) {
       const { env, clock, gh } = await setup({ catalog: c.catalog });

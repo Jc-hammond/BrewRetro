@@ -73,6 +73,8 @@ SESSION_LABEL = "brew-retro admin session v1"
 SESSION_MAX_AGE_S = 7 * 24 * 60 * 60
 SESSION_BODY_MAX = 1024
 PUBLISH_BODY_MAX = 1024
+# The free plan's daily function requests, as the worker's DAILY_REQUEST_LIMIT (the usage meter).
+DAILY_REQUEST_LIMIT = 100000
 
 DAY_S = 86400
 _BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz"

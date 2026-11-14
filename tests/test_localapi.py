@@ -373,6 +373,45 @@ class AdminTests(ApiServerCase):
                 self.api.submissions._dir(b)
 
 
+class OverviewTests(ApiServerCase):
+    """GET /api/admin/overview, as the worker's (tests/worker/overview.test.js)."""
+
+    def test_counts_usage_and_setup(self):
+        s, h, data = self.call("GET", "/api/admin/overview")
+        self.assertEqual((s, h["cache-control"]), (200, "no-store"))
+        today = data["usage"]["day"]
+        self.assertEqual(data, {
+            "pending": 0, "oldestPendingAt": None, "reports": 0, "bans": 0,
+            "usage": {"day": today, "estimate": None, "limit": 100000, "sampled": False},
+            "setup": {"publishing": True, "publishTarget": "site-folder", "email": False},
+        })
+        first = self.submit(rom=make_rom(seed=7001), ip="10.9.0.1")[2]["id"]
+        self.submit(rom=make_rom(seed=7002), ip="10.9.0.2")
+        report = json.dumps({"slug": "old-game", "reason": "broken", "website": ""}).encode()
+        s, _, _ = self.call("POST", "/api/reports", token=None, body=report,
+                            headers={"Content-Type": "application/json", "CF-Connecting-IP": "10.8.0.1"})
+        self.assertEqual(s, 201)
+        ban = json.dumps({"sha256": "ab" * 32}).encode()
+        self.assertEqual(self.call("POST", "/api/admin/bans", body=ban, headers={"Content-Type": "application/json"})[0], 200)
+        _, _, data = self.call("GET", "/api/admin/overview")
+        _, _, rec = self.call("GET", f"/api/admin/submissions/{first}")
+        self.assertEqual((data["pending"], data["oldestPendingAt"], data["reports"], data["bans"]),
+                         (2, rec["receivedAt"], 1, 1))
+        self.assertNotIn(TOKEN, json.dumps(data))
+
+    def test_admin_only_and_get_only(self):
+        for token in (None, "wrong-token-0123456789"):
+            s, _, data = self.call("GET", "/api/admin/overview", token=token)
+            self.assertEqual((s, err(data)), (401, ("unauthorized", None)))
+        s, h, data = self.call("POST", "/api/admin/overview", body=b"{}", headers={"Content-Type": "application/json"})
+        self.assertEqual((s, h.get("allow"), data["error"]["code"]), (405, "GET", "method_not_allowed"))
+        self.assertEqual(self.call("GET", "/api/admin/overview/x")[0], 404)
+
+    def test_meter_limit_matches_the_worker(self):
+        with open(os.path.join(os.path.dirname(localapi.__file__), "..", "site", "_worker.js"), encoding="utf-8") as f:
+            self.assertIn(f"export const DAILY_REQUEST_LIMIT = {localapi.DAILY_REQUEST_LIMIT};", f.read())
+
+
 class AdminDisabledTests(ApiServerCase):
     token = "short"
 

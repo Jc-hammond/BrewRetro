@@ -35,7 +35,8 @@ export default function register({
       const r = await submit(env, clock, rec.fn, {}, { random: () => 0 });
       eq(r.status, 201, drop);
       eq(rec.calls.length, 0, `${drop}: nothing sent`);
-      eq(env.DB.tables, null, `${drop}: no D1 writes at all, not even the usage sample`);
+      eq(env.DB.tables.usage.get('2026-11-13'), { requests: W.USAGE_SAMPLE, alerted: 0, emails: 0 },
+        `${drop}: only the usage sample is written (the admin page's meter), no email counted`);
     }
   });
 
@@ -137,6 +138,31 @@ export default function register({
     await ping(env, clock, rec);
     eq(env.DB.tables.usage.get('2026-11-14').requests, W.USAGE_SAMPLE, 'counted per UTC day');
     eq(rec.calls.length, 0, 'far from any threshold');
+  });
+
+  test('usage: DB alone runs the meter: sampled and counted, but no email and no threshold marked as alerted', async () => {
+    const { env, clock } = makeEnv({ db: true });
+    const rec = recorder();
+    await ping(env, clock, rec);
+    const row = env.DB.tables.usage.get('2026-11-13');
+    eq(row.requests, W.USAGE_SAMPLE);
+    row.requests = LIMIT;
+    await ping(env, clock, rec);
+    eq(rec.calls.length, 0, 'nothing sent without email');
+    eq(row.alerted, 0, 'not marked: alerts still work if email is set up later today');
+    eq(env.DB.count(W.SQL.usageAlert), 0);
+    Object.assign(env, EMAIL_ENV);
+    await ping(env, clock, rec);
+    eq(rec.emails().length, 1, 'email set up: the 100% alert goes out');
+    eq(row.alerted, 100);
+  });
+
+  test('usage: no DB binding, no sampling (and nothing breaks)', async () => {
+    const { env, clock } = makeEnv({ email: true });
+    const ctx = makeCtx();
+    const r = await ping(env, clock, recorder(), () => 0, ctx);
+    eq(r.status, 404);
+    eq(ctx.promises.length, 0, 'nothing scheduled');
   });
 
   test('usage: every kind of invocation is sampled, and counting is done in waitUntil', async () => {

@@ -264,6 +264,10 @@ export class FakeD1 {
         row.alerted = p[1];
         return res([], 1);
       }
+      case SQLX.usageGet: {
+        const row = t.usage.get(p[0]);
+        return res(row ? [{ requests: row.requests }] : []);
+      }
       case SQLX.emailCount: {
         const row = this.usageRow(p[0]);
         if (row.emails >= p[1]) return res([], 0);

@@ -14,7 +14,7 @@ Both are custom domains of one Cloudflare Pages project (`brewretro`, also at `b
 | `site/_worker.js` | The whole backend: one plain-JavaScript ES module (Cloudflare Pages "advanced mode"). |
 | `site/_routes.json` | Which paths run the worker: `/api/*`, `/admin`, `/admin/*` and `/_worker.js`. Everything else is served as a static file without running it. |
 | `site/_headers` | Response headers for static files: a one-day `Cache-Control` for `/games/*` and `/vendor/*`. |
-| `site/admin/` | The admin page (`admin/index.html` and its modules): sign in, review, play, publish, reject, reports, bans. |
+| `site/admin/` | The admin page, a review desk (`admin/index.html` and its modules): sign in, home overview, the queue, play, publish, reject, reports, bans. |
 | `site/games.json`, `site/games/<slug>/` | The catalog and each game's `<slug>.gbc` and `cover.png`. |
 | `site/play/` | The player, `play/index.html`: a handheld-shaped frame around the binjgb emulator. Built to be iframed. |
 | `site/assets/` | CSS, the site's JavaScript and the icon. `assets/js/dev/` holds test-only stand-ins that are served locally but never deployed. |
@@ -115,8 +115,9 @@ single field is at fault.
 |---|---|---|
 | `POST /api/submissions` | none | Submit a game: multipart `rom` (file), `cover` (file), `meta` (JSON text), `website` (honeypot). `201 { "id" }`. |
 | `POST /api/reports` | none | Report a live game: JSON `{ slug, reason, details?, contactEmail?, website }`. `201 { "id" }`. |
-| `GET /api/admin/session` | admin | `{ signedIn: true, publishing }` (`publishing`: GitHub is set up); 401 when not signed in. |
-| `POST /api/admin/session` | Origin | JSON `{ token }` → `{ signedIn: true, publishing }` and the `brew_admin` cookie. |
+| `GET /api/admin/session` | admin | `{ signedIn: true, publishing, publishTarget }`; 401 when not signed in. `publishTarget` says where Approve & publish writes: `"github"` (the worker, when set up), `"site-folder"` (the local API) or null (off); the page words its publish button from it. |
+| `POST /api/admin/session` | Origin | JSON `{ token }` → `{ signedIn: true, publishing, publishTarget }` and the `brew_admin` cookie. |
+| `GET /api/admin/overview` | admin | The admin page's home: `{ pending, oldestPendingAt, reports, bans, usage: { day, estimate, limit, sampled }, setup: { publishing, publishTarget, email } }`. Counts only, never a secret value. `usage.sampled` is true when the `DB` binding exists; `estimate` is today's (UTC) sampled count, 0 before the first sample, null when not sampled or D1 fails. Costs three KV list operations (the free plan allows 1,000 a day) and one D1 read. The local API answers `sampled: false`, `publishTarget: "site-folder"`, `email: false`. |
 | `DELETE /api/admin/session` | Origin | Clears the cookie → `{ signedIn: false }`. |
 | `GET /api/admin/submissions` | admin | Pending summaries `{ submissions: [{ id, title, creatorName, receivedAt, sizeBytes, sha256, flags }] }` (`flags` is a count), oldest first. |
 | `GET /api/admin/submissions/<id>` | admin | The full stored record (includes the private contact email). |
@@ -242,7 +243,8 @@ always in `ctx.waitUntil` (a failure is logged, never fails the request):
 | Request estimate crosses 50%, 80% or 100% | (none) | What is happening, what stops at 100% (play counts, likes, uploads, reports, the admin page) and what keeps working (every page and game), when it resets (00:00 UTC), and that Workers Paid removes the limit |
 
 Email is on only when `EMAIL_API_TOKEN`, `EMAIL_API_URL` (https), `ALERT_EMAIL_TO` and
-`ALERT_EMAIL_FROM` are all set; otherwise nothing changes, not even the usage sampling. It is
+`ALERT_EMAIL_FROM` are all set; otherwise no email is sent (the usage sampling still runs, for the
+admin page's meter). It is
 `POST EMAIL_API_URL` with `Authorization: Bearer EMAIL_API_TOKEN` and JSON
 `{ from, to, subject, text, html }`; any 2xx counts as sent. Both providers we expect accept that
 shape: Resend (`https://api.resend.com/emails`) and Cloudflare Email Service
@@ -252,12 +254,14 @@ Submitted text is HTML-escaped and the subject kept to one line. At most 30 subm
 emails go out per UTC day; usage alerts have 3 more slots of their own, so a flood cannot hide
 them. The count lives in D1, so without `DB` no email is sent.
 
-**Usage alerts.** While email is on, each invocation of the worker draws a random number; one in
-20 adds 20 to today's (UTC) row in `usage_days` (one D1 write per 20 requests). When the new
-estimate reaches the highest of 50%, 80%, 100% of `DAILY_REQUEST_LIMIT` (100,000) that is above
+**Request estimate and usage alerts.** Whenever `DB` is bound, each invocation of the worker draws
+a random number; one in 20 adds 20 to today's (UTC) row in `usage_days` (one D1 write per 20
+requests). The admin page's home shows it as a meter (`GET /api/admin/overview`). Only while email
+is on: when the new estimate reaches the highest of 50%, 80%, 100% of `DAILY_REQUEST_LIMIT` (100,000) that is above
 the row's `alerted`, a conditional update raises `alerted`, and only the request whose update
 changed the row sends the email: never more than one per threshold per day, one email when a
-jump passes two thresholds. The estimate is good to a few percent at these volumes.
+jump passes two thresholds. Without email nothing is marked as alerted, so alerts still work if
+email is set up later that day. The estimate is good to a few percent at these volumes.
 
 **Stats** POSTs: `Content-Type: application/json`, body at most 1 KB (413 `too_large`), a JSON
 object with only the listed fields (400 `invalid_field`), a `slug` of the right shape that is in
@@ -320,21 +324,49 @@ Every SQL statement lives between `/* SQL:BEGIN */` and `/* SQL:END */` in `_wor
 | `upload.html` | Submit a game in four steps shown as LEDs (insert the ROM, play it and print a cover, write the label, send), with a live cartridge preview. |
 | `about.html`, `404.html` | About and rules; not found. |
 | `play/index.html?g=<slug>` | The player, also the public embed URL. |
-| `admin/` (on `ADMIN_HOST`) | The admin page, `noindex`. Views by hash: `#submissions`, `#submission/<id>`, `#reports`, `#reports/<id>`, `#bans`. |
+| `admin/` (on `ADMIN_HOST`) | The admin page, `noindex`. Views by hash: `#home` (default), `#submissions` (the queue), `#review` (the oldest waiting game), `#submission/<id>` (the review desk), `#reports`, `#reports/<id>`, `#bans`. |
 
-**The admin page** (`site/admin/`: `admin.js` routes, `api.js`, `signin.js`, `submissions.js`,
-`player.js`, `reports.js`, `bans.js`, `ui.js`, `admin.css` over `site.css`). It asks
-`GET api/admin/session` on load and shows either the sign-in form (one password field,
-`autocomplete="current-password"`, so a password manager can fill it) or the review. Every
-submitted text goes in with `textContent`; links are made only for `https:` addresses, opened
-without a referrer. A submission shows every field, its flags with their notes, the cover at 1x
-and enlarged (pixelated), the ROM's size, header title, colour support and SHA-256, and review.py's
-checklist. **Play it** fetches the ROM from `api/admin/submissions/<id>/rom` and hands the bytes
-to `play/index.html?local=1` with the player's `load-rom` message, as the upload page does: a
-pending ROM never has a public address. **Approve & publish** (optional URL name), **Reject**
-and **Reject & ban ROM** (ban first, then delete, as `review.py reject --ban`; optional reason)
-each ask in a dialog first and say what happened in the status line. Reports can be opened and
-dismissed; bans listed and lifted. A 401 on any call shows the sign-in form again.
+**The admin page** is a review desk for one owner (`site/admin/`, `admin.css` over `site.css`;
+`admin.js` routes by hash and names every module). On load it asks `GET api/admin/session` and
+shows either the sign-in door (`signin.js`: one password field, `autocomplete="current-password"`,
+beside a small handheld whose screen says what is happening) or the desk. A 401 on any call shows
+the door again with a note, and signing in returns to the same view.
+
+- **Home** (`home.js`, `GET api/admin/overview`): a headline that answers "what needs me?", three
+  tiles with LCD counts (games waiting with the oldest's wait, reports open, ROMs banned), today's
+  request meter (twenty LED segments; amber past 80%) and the setup checklist (sign-in, publishing,
+  email alerts: on/off, and one sentence on how to turn each on). Nothing waiting: an all-clear.
+- **Queue** (`queue.js`): waiting games as the library's cartridges (cover pixelated, title,
+  creator), oldest first, with how long each has waited and a flag count in colour and words.
+- **Review desk** (`desk.js`, `decide.js`, `player.js`): one game at a time. The handheld
+  (`play/index.html?local=1`) is on the page from the start; the ROM is fetched from
+  `api/admin/submissions/<id>/rom` and posted with `load-rom`, and the player waits for its Play
+  button, so nothing starts or sounds by itself (a pending ROM never has a public address). Beside
+  it: flags in words at the top, each jumping to its field, which is marked where it appears; then
+  the fact sheet: what players will see (a cartridge preview, the URL name with its public address
+  shown live and collisions with the live `../games.json` explained in place, every public field),
+  what only the owner sees (contact email, sent time, id), the ROM (header title, size, colour,
+  SHA-256) and review.py's checklist. A sticky decision bar holds **Approve & publish** (primary;
+  its consequence line comes from `publishTarget`), **Reject** and **Reject & ban** (ban first,
+  then delete, as `review.py reject --ban`; the dialog offers a note for the ban list, prefilled
+  with the title and creator). Each asks in a dialog first. After a decision the desk opens the next
+  waiting game (the one that was after it, else the oldest) and the toast says what happened and
+  how many are left; an empty queue shows the all-clear.
+- **Reports** (`reports.js`): cards with the game's cover and title from the live catalog, the
+  reason as a word badge and when; one report shows the reason in words, the details, the private
+  email, Open the live game, Dismiss, and the exact steps to take a game down
+  (`tools/remove_game.py`, ban, push), since removal edits the repository.
+- **Bans** (`bans.js`): what was banned (the note kept with it, or the live game it matches), when,
+  the hash on demand, and Unban.
+
+Keyboard (`keys.js`, listed in the `?` dialog): `1`–`4` switch tabs; on the desk `J`/`K` next and
+previous, `P` gives the keyboard to the game, `U` the URL name, `A` approve, `R` reject, `B` reject
+and ban; on a report `O` opens the live game and `D` dismisses. They never fire while typing, with
+a modifier held or while a dialog is open, and the actions still confirm. Every submitted text goes
+in with `textContent`; links are made only for `https:` addresses, opened without a referrer. Each
+view starts with a placeholder in its final shape (no layout shift), and a slower answer for a view
+that was left never paints over the current one. The public site's address is the admin host
+without `admin.` (`slug.js`), or the same origin elsewhere.
 
 Player URL parameters (`site/play/config.js`): `g=<slug>` plays a catalog game; `local=1`
 (without `g`) waits for a ROM from the parent frame and saves or counts nothing; `ui=device` or
@@ -367,7 +399,8 @@ sits in a named constant block that points at the others; change them together.
 | Word matcher, invisible-character rule, flag notes | `site/_worker.js` ("Moderation" section), `tools/moderation.py`; both run `tests/moderation-cases.json`. The invisible-character and https rules are also mirrored in the upload page |
 | Look-alikes, suffixes, link shorteners, report and ban limits | `site/_worker.js` (constants), `tools/rules.py` |
 | Admin session (cookie name, HMAC label, 7 days, body limits) | `site/_worker.js` (constants), `tools/rules.py`; `tests/admin-cases.json` holds a cookie value both check |
-| Publishing: slug rule, entry fields and order, the `games.json` text edit, re-checking the record | `tools/add_game.py` + `tools/catalog.py` + `submission.record_meta` (source of truth), `site/_worker.js` ("POST …/publish" section), `tools/localapi.py`; all run `tests/admin-cases.json` |
+| Publishing: slug rule, entry fields and order, the `games.json` text edit, re-checking the record | `tools/add_game.py` + `tools/catalog.py` + `submission.record_meta` (source of truth), `site/_worker.js` ("POST …/publish" section), `tools/localapi.py`; all run `tests/admin-cases.json`. The admin page's live URL name (`site/admin/slug.js` `slugify`) is checked against the worker's in `tests/worker/publish.test.js` |
+| The daily request limit (100,000) behind the meter and alerts | `site/_worker.js` (`DAILY_REQUEST_LIMIT`), `tools/rules.py`; `tests/test_localapi.py` checks they agree |
 
 The catalog rules (8 MiB ROMs, `http:` links) are deliberately looser than the upload rules (2 MiB, `https:` only).
 
@@ -403,6 +436,7 @@ placeholder covers). Every CLI takes `--site-dir`, prints errors to stderr and e
 | var `ADMIN_HOST` | `serve.py --admin-host NAME` (default: the admin page on every host) |
 | Publishing as a GitHub commit | `add_game.py`'s edit of the served site folder (no git; same checks, order and answers, `commit: null`; always available) |
 | Owner emails, Discord, usage alerts | not sent |
+| Request estimate (`usage_days`) | not kept: the overview says `sampled: false` |
 | `site/_routes.json`, `site/_headers` | not applied (every response is `no-store`); the three Cloudflare files are hidden, as in production |
 | KV rate-limit counters (submissions and reports) | in memory, reset on restart |
 | Workers cache for `/api/stats` | none |

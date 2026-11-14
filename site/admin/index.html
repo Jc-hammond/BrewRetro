@@ -5,18 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex">
-  <title>Admin — Brew Retro</title>
+  <title>Review desk — Brew Retro admin</title>
   <script>try{var s=localStorage.getItem("brew-retro:shell");if(/^(inferno|leaf|bubblegum|volt|midnight)$/.test(s))document.documentElement.dataset.shell=s}catch(e){}</script>
   <link rel="stylesheet" href="../assets/css/site.css">
   <link rel="stylesheet" href="admin.css">
   <link rel="icon" href="../assets/img/icon.svg" type="image/svg+xml">
   <link rel="modulepreload" href="api.js">
   <link rel="modulepreload" href="ui.js">
+  <link rel="modulepreload" href="nav.js">
+  <link rel="modulepreload" href="keys.js">
   <link rel="modulepreload" href="signin.js">
-  <link rel="modulepreload" href="submissions.js">
+  <link rel="modulepreload" href="home.js">
+  <link rel="modulepreload" href="queue.js">
+  <link rel="modulepreload" href="desk.js">
+  <link rel="modulepreload" href="decide.js">
   <link rel="modulepreload" href="player.js">
+  <link rel="modulepreload" href="flags.js">
+  <link rel="modulepreload" href="cartridge.js">
+  <link rel="modulepreload" href="slug.js">
+  <link rel="modulepreload" href="library.js">
   <link rel="modulepreload" href="reports.js">
   <link rel="modulepreload" href="bans.js">
+  <link rel="modulepreload" href="../assets/js/clipboard.js">
   <link rel="modulepreload" href="../assets/js/dom.js">
   <link rel="modulepreload" href="../assets/js/format.js">
   <link rel="modulepreload" href="../assets/js/contract.js">
@@ -24,39 +34,62 @@
   <link rel="modulepreload" href="../assets/js/storage.js">
   <script type="module" src="admin.js"></script>
 </head>
-<body>
-  <a class="skip-link" href="#main">Skip to the review</a>
+<body class="admin-page">
+  <a class="skip-link" href="#main">Skip to the content</a>
 
-  <header class="site-header">
+  <header class="site-header admin-header">
     <div class="wrap">
-      <a class="brand" href="./"><svg class="wordmark" viewBox="0 0 59 11" width="118" height="22" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path class="wm-ink" d="M0 2h4v1h-4zM0 3h1v1h-1zM4 3h1v1h-1zM0 4h1v1h-1zM4 4h1v1h-1zM0 5h4v1h-4zM0 6h1v1h-1zM4 6h1v1h-1zM0 7h1v1h-1zM4 7h1v1h-1zM0 8h4v1h-4zM6 2h4v1h-4zM6 3h1v1h-1zM10 3h1v1h-1zM6 4h1v1h-1zM10 4h1v1h-1zM6 5h4v1h-4zM6 6h1v1h-1zM8 6h1v1h-1zM6 7h1v1h-1zM9 7h1v1h-1zM6 8h1v1h-1zM10 8h1v1h-1zM12 2h5v1h-5zM12 3h1v1h-1zM12 4h1v1h-1zM12 5h4v1h-4zM12 6h1v1h-1zM12 7h1v1h-1zM12 8h5v1h-5zM18 2h1v1h-1zM22 2h1v1h-1zM18 3h1v1h-1zM22 3h1v1h-1zM18 4h1v1h-1zM22 4h1v1h-1zM18 5h1v1h-1zM20 5h1v1h-1zM22 5h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM18 7h2v1h-2zM21 7h2v1h-2zM18 8h1v1h-1zM22 8h1v1h-1z"/><path class="wm-plate" d="M27 0h31v1h1v9h-1v1h-31v-1h-1v-9h1z"/><path class="wm-hub" d="M28 2h4v1h-4zM28 3h1v1h-1zM32 3h1v1h-1zM28 4h1v1h-1zM32 4h1v1h-1zM28 5h4v1h-4zM28 6h1v1h-1zM30 6h1v1h-1zM28 7h1v1h-1zM31 7h1v1h-1zM28 8h1v1h-1zM32 8h1v1h-1zM34 2h5v1h-5zM34 3h1v1h-1zM34 4h1v1h-1zM34 5h4v1h-4zM34 6h1v1h-1zM34 7h1v1h-1zM34 8h5v1h-5zM40 2h5v1h-5zM42 3h1v1h-1zM42 4h1v1h-1zM42 5h1v1h-1zM42 6h1v1h-1zM42 7h1v1h-1zM42 8h1v1h-1zM46 2h4v1h-4zM46 3h1v1h-1zM50 3h1v1h-1zM46 4h1v1h-1zM50 4h1v1h-1zM46 5h4v1h-4zM46 6h1v1h-1zM48 6h1v1h-1zM46 7h1v1h-1zM49 7h1v1h-1zM46 8h1v1h-1zM50 8h1v1h-1zM53 2h3v1h-3zM52 3h1v1h-1zM56 3h1v1h-1zM52 4h1v1h-1zM56 4h1v1h-1zM52 5h1v1h-1zM56 5h1v1h-1zM52 6h1v1h-1zM56 6h1v1h-1zM52 7h1v1h-1zM56 7h1v1h-1zM53 8h3v1h-3z"/></svg><span class="admin-mark">Admin</span></a>
-      <nav class="site-nav" aria-label="Admin" id="tabs" hidden>
+      <a class="brand" href="#home"><svg class="wordmark" viewBox="0 0 59 11" width="118" height="22" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path class="wm-ink" d="M0 2h4v1h-4zM0 3h1v1h-1zM4 3h1v1h-1zM0 4h1v1h-1zM4 4h1v1h-1zM0 5h4v1h-4zM0 6h1v1h-1zM4 6h1v1h-1zM0 7h1v1h-1zM4 7h1v1h-1zM0 8h4v1h-4zM6 2h4v1h-4zM6 3h1v1h-1zM10 3h1v1h-1zM6 4h1v1h-1zM10 4h1v1h-1zM6 5h4v1h-4zM6 6h1v1h-1zM8 6h1v1h-1zM6 7h1v1h-1zM9 7h1v1h-1zM6 8h1v1h-1zM10 8h1v1h-1zM12 2h5v1h-5zM12 3h1v1h-1zM12 4h1v1h-1zM12 5h4v1h-4zM12 6h1v1h-1zM12 7h1v1h-1zM12 8h5v1h-5zM18 2h1v1h-1zM22 2h1v1h-1zM18 3h1v1h-1zM22 3h1v1h-1zM18 4h1v1h-1zM22 4h1v1h-1zM18 5h1v1h-1zM20 5h1v1h-1zM22 5h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM18 7h2v1h-2zM21 7h2v1h-2zM18 8h1v1h-1zM22 8h1v1h-1z"/><path class="wm-plate" d="M27 0h31v1h1v9h-1v1h-31v-1h-1v-9h1z"/><path class="wm-hub" d="M28 2h4v1h-4zM28 3h1v1h-1zM32 3h1v1h-1zM28 4h1v1h-1zM32 4h1v1h-1zM28 5h4v1h-4zM28 6h1v1h-1zM30 6h1v1h-1zM28 7h1v1h-1zM31 7h1v1h-1zM28 8h1v1h-1zM32 8h1v1h-1zM34 2h5v1h-5zM34 3h1v1h-1zM34 4h1v1h-1zM34 5h4v1h-4zM34 6h1v1h-1zM34 7h1v1h-1zM34 8h5v1h-5zM40 2h5v1h-5zM42 3h1v1h-1zM42 4h1v1h-1zM42 5h1v1h-1zM42 6h1v1h-1zM42 7h1v1h-1zM42 8h1v1h-1zM46 2h4v1h-4zM46 3h1v1h-1zM50 3h1v1h-1zM46 4h1v1h-1zM50 4h1v1h-1zM46 5h4v1h-4zM46 6h1v1h-1zM48 6h1v1h-1zM46 7h1v1h-1zM49 7h1v1h-1zM46 8h1v1h-1zM50 8h1v1h-1zM53 2h3v1h-3zM52 3h1v1h-1zM56 3h1v1h-1zM52 4h1v1h-1zM56 4h1v1h-1zM52 5h1v1h-1zM56 5h1v1h-1zM52 6h1v1h-1zM56 6h1v1h-1zM52 7h1v1h-1zM56 7h1v1h-1zM53 8h3v1h-3z"/></svg><span class="visually-hidden">Brew Retro</span><span class="admin-mark">Admin</span></a>
+      <nav class="admin-nav" aria-label="Admin" id="nav" hidden>
         <ul>
-          <li><a href="#submissions" data-tab="submissions">Submissions</a></li>
-          <li><a href="#reports" data-tab="reports">Reports</a></li>
-          <li><a href="#bans" data-tab="bans">Bans</a></li>
-          <li><button type="button" class="btn btn-small" id="sign-out">Sign out</button></li>
+          <li><a href="#home" data-tab="home" aria-keyshortcuts="1">Home</a></li>
+          <li><a href="#submissions" data-tab="submissions" aria-keyshortcuts="2">Queue<span class="count" data-count="pending" hidden><span>0</span><span class="visually-hidden"> waiting</span></span></a></li>
+          <li><a href="#reports" data-tab="reports" aria-keyshortcuts="3">Reports<span class="count" data-count="reports" hidden><span>0</span><span class="visually-hidden"> open</span></span></a></li>
+          <li><a href="#bans" data-tab="bans" aria-keyshortcuts="4">Bans</a></li>
         </ul>
       </nav>
+      <div class="admin-tools" id="tools" hidden>
+        <button type="button" class="key-button" id="help-button" aria-haspopup="dialog" aria-keyshortcuts="?" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+        <button type="button" class="btn btn-small" id="sign-out">Sign out</button>
+      </div>
     </div>
   </header>
 
+  <div class="toast" id="status" role="status" aria-live="polite" data-kind=""></div>
+
   <main id="main">
     <div class="wrap admin">
-      <p class="admin-status" id="status" role="status" aria-live="polite"></p>
-
-      <section class="admin-signin" id="signin" aria-labelledby="signin-title" hidden>
-        <h1 id="signin-title">Sign in</h1>
-        <form id="signin-form" class="admin-card" novalidate>
-          <input type="text" name="username" value="Brew Retro admin" autocomplete="username" hidden>
-          <div class="field">
-            <label for="token">Admin token</label>
-            <p class="hint" id="token-hint">The <code>ADMIN_TOKEN</code> secret. You stay signed in on this browser for 7 days.</p>
-            <input type="password" id="token" name="password" autocomplete="current-password" required aria-describedby="token-hint signin-error" spellcheck="false">
-            <p class="field-error" id="signin-error"></p>
-          </div>
-          <button type="submit" class="btn btn-primary" id="signin-button">Sign in</button>
-        </form>
+      <section class="door" id="signin" aria-labelledby="signin-title" data-state="idle" hidden>
+        <div class="door-device" aria-hidden="true">
+          <div class="door-bezel"><p class="door-screen"><span class="door-lcd" id="door-lcd">Insert key</span><span class="door-cursor"></span></p></div>
+          <div class="door-keys"><span class="door-dpad"></span><span class="door-ab"><i></i><i></i></span></div>
+        </div>
+        <div class="door-panel">
+          <p class="label door-kicker">Brew Retro · owner only</p>
+          <h1 id="signin-title">Review desk</h1>
+          <p class="lede">Play new games, publish the good ones, answer reports. Sign in with your admin token.</p>
+          <p class="door-note" id="signin-note" hidden></p>
+          <form id="signin-form" novalidate>
+            <input type="text" name="username" value="Brew Retro admin" autocomplete="username" hidden>
+            <div class="field">
+              <label for="token">Admin token</label>
+              <div class="token-row">
+                <input type="password" id="token" name="password" autocomplete="current-password" required aria-describedby="token-hint signin-error" spellcheck="false" autocapitalize="off">
+                <button type="button" class="btn token-reveal" id="token-reveal" aria-pressed="false" aria-controls="token">Show</button>
+              </div>
+              <p class="field-error" id="signin-error"></p>
+              <p class="hint" id="token-hint">You stay signed in on this browser for 7 days. The page never stores the token itself.</p>
+            </div>
+            <button type="submit" class="btn btn-primary btn-big" id="signin-button">Sign in</button>
+          </form>
+          <details class="fine-print">
+            <summary>Where is the token?</summary>
+            <ul>
+              <li>It is the <code>ADMIN_TOKEN</code> secret on the Cloudflare Pages project (keep a copy in your password manager).</li>
+              <li>Changing it there signs every browser out. Running the site locally, it is the token <code>tools/serve.py --help</code> names.</li>
+            </ul>
+          </details>
+        </div>
       </section>
 
       <div id="view" hidden></div>
@@ -65,20 +98,67 @@
         <div class="state">
           <p class="state-lcd">No script</p>
           <h2>JavaScript is off</h2>
-          <p>The admin page runs in your browser. Turn on JavaScript, or use <code>tools/review.py</code>.</p>
+          <p>The review desk runs in your browser. Turn on JavaScript, or use <code>tools/review.py</code>.</p>
         </div>
       </noscript>
     </div>
   </main>
 
-  <dialog class="admin-dialog" id="confirm" aria-labelledby="confirm-title">
+  <footer class="site-footer admin-footer">
+    <div class="wrap">
+      <div>
+        <p>Only the owner sees this page. <a id="public-link" href="../">Open the public site</a></p>
+        <p class="key-hint">Press <kbd>?</kbd> for keyboard shortcuts.</p>
+      </div>
+      <fieldset class="shell-picker" data-shell-picker></fieldset>
+    </div>
+  </footer>
+
+  <dialog class="admin-dialog" id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
     <form method="dialog" class="admin-dialog-inner">
       <h2 id="confirm-title"></h2>
       <p id="confirm-text"></p>
+      <div id="confirm-field"></div>
       <div class="actions">
         <button type="submit" class="btn" value="cancel" id="confirm-cancel">Cancel</button>
         <button type="submit" class="btn btn-primary" value="ok" id="confirm-ok"></button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog class="admin-dialog help-dialog" id="help" aria-labelledby="help-title">
+    <form method="dialog" class="admin-dialog-inner">
+      <h2 id="help-title">Keyboard shortcuts</h2>
+      <p class="box-note">They work anywhere except while you are typing in a field. Approve, Reject and Ban still ask first.</p>
+      <div class="help-cols">
+        <section aria-labelledby="help-everywhere">
+          <h3 class="box-h" id="help-everywhere">Everywhere</h3>
+          <table class="keys">
+            <tr><th scope="row"><kbd>?</kbd></th><td>This list</td></tr>
+            <tr><th scope="row"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></th><td>Home, Queue, Reports, Bans</td></tr>
+            <tr><th scope="row"><kbd>Esc</kbd></th><td>Close a dialog</td></tr>
+          </table>
+        </section>
+        <section aria-labelledby="help-desk">
+          <h3 class="box-h" id="help-desk">Review desk</h3>
+          <table class="keys">
+            <tr><th scope="row"><kbd>J</kbd> <kbd>K</kbd></th><td>Next, previous game</td></tr>
+            <tr><th scope="row"><kbd>P</kbd></th><td>Give the keyboard to the game (<kbd>Esc</kbd> pauses it)</td></tr>
+            <tr><th scope="row"><kbd>U</kbd></th><td>Change the URL name</td></tr>
+            <tr><th scope="row"><kbd>A</kbd></th><td>Approve &amp; publish</td></tr>
+            <tr><th scope="row"><kbd>R</kbd></th><td>Reject</td></tr>
+            <tr><th scope="row"><kbd>B</kbd></th><td>Reject &amp; ban the ROM</td></tr>
+          </table>
+        </section>
+        <section aria-labelledby="help-report">
+          <h3 class="box-h" id="help-report">A report</h3>
+          <table class="keys">
+            <tr><th scope="row"><kbd>O</kbd></th><td>Open the live game</td></tr>
+            <tr><th scope="row"><kbd>D</kbd></th><td>Dismiss the report</td></tr>
+          </table>
+        </section>
+      </div>
+      <div class="actions"><button type="submit" class="btn">Close</button></div>
     </form>
   </dialog>
 </body>

@@ -26,8 +26,8 @@ describes the system as built and stays the source of truth for details.
 - Email is provider-neutral: `POST EMAIL_API_URL` with a Bearer `EMAIL_API_TOKEN` and
   `{ from, to, subject, text, html }`, any 2xx is success. Resend and Cloudflare Email Service
   both accept this; Cloudflare's needs a paid plan, so the owner may start with Resend. Email is
-  off unless all four settings are present and the URL is https; when off, nothing else changes
-  (no D1 writes, no sampling).
+  off unless all four settings are present and the URL is https. (First built so that email off
+  meant no sampling either; section 5 changed that so the admin page's meter works without email.)
 - Request estimate: 1 in `USAGE_SAMPLE` (20) invocations adds 20 to today's `usage_days` row
   (UTC, matching Cloudflare's reset), via one upsert with `RETURNING`. Crossing 50/80/100% of
   `DAILY_REQUEST_LIMIT` raises `alerted` with a conditional `UPDATE … WHERE alerted < ?`; only the
@@ -53,7 +53,8 @@ describes the system as built and stays the source of truth for details.
   HMAC-SHA256(ADMIN_TOKEN, "brew-retro admin session v1:<expiry ms>")>`, `HttpOnly; Secure;
   SameSite=Strict; Path=/api/admin; Max-Age=604800` (`Secure` dropped only for plain-http
   localhost). Stateless: no session store, and rotating `ADMIN_TOKEN` signs everyone out. Cookies
-  more than 7 days ahead are refused. `GET` reports `{ signedIn, publishing }`; `DELETE` clears.
+  more than 7 days ahead are refused. `GET` reports `{ signedIn, publishing, publishTarget }`
+  (`publishTarget` added in section 5); `DELETE` clears.
 - Every admin route accepts the Bearer token (unchanged, any host, no Origin needed: review.py)
   or the cookie (admin host only). A present `Authorization` header is decisive; a wrong one is
   401 even with a good cookie. Cookie-carried requests other than GET/HEAD need `Origin` equal to
@@ -95,3 +96,35 @@ describes the system as built and stays the source of truth for details.
   expected entry, `games.json` text and file paths, plus error cases. The browser tests run it
   through the worker and a fake GitHub; `tests/test_publish.py` runs it through add_game.py and
   the local API, and passes every resulting catalog through validate.py.
+
+## 5. The review desk (second round)
+
+The first admin page worked but read like a list. This round kept every action and made it a
+desk one owner can use without thinking.
+
+- Home answers "what needs me?" from one new route, `GET /api/admin/overview` (counts, the oldest
+  wait, today's request estimate, what is switched on; never a secret value). It costs three KV
+  list operations (1,000 a day on the free plan), so the other views pass the counts they already
+  know to the header instead of asking again; it is asked once on load when the page opens
+  elsewhere.
+- The request sample now runs whenever `DB` is bound, email or not, at the same 1-in-20 cost, so
+  the meter works for free. Alerts still need email, and without email nothing is marked as
+  alerted, so turning email on mid-day still alerts.
+- `publishTarget` (`github`, `site-folder` locally, or null) says where Approve & publish writes,
+  so the page's wording comes from the server: locally it says the site folder and no commit,
+  instead of guessing the environment.
+- The review desk shows the game playable in the handheld straight away. The ROM is fetched and
+  handed over on arrival; the player's own Play button is still the gesture that starts it, so no
+  sound plays by itself. Loading on arrival costs one KV read per game viewed.
+- Flags are named in words and point at their field, which is highlighted where it appears;
+  matching inside the text was left out because the word lists live only in the worker.
+- The URL name is checked live against the deployed `games.json` (it can lag a publish by a minute
+  or two; the server's 409 `slug_taken` is still shown in the same place). The page's `slugify`
+  copy is tested against the worker's.
+- The concept is public (it is in the catalog and the Remix prompt), so it sits with what players
+  see, not with the private fields.
+- After any decision the desk opens the next waiting game and says how many are left; the ban
+  dialog pre-fills a note with the title and creator, so the Bans list says what each ban was.
+- Removing a live game stays out of the page (it edits the repository); a report shows the exact
+  `remove_game.py` steps instead.
+

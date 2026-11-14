@@ -1,58 +1,66 @@
-// The admin page, admin/index.html: sign in, then review submissions, reports and bans. Views
-// are chosen by the address's hash so the browser's Back button and links in the owner emails
-// work: #submissions, #submission/<id>, #reports, #reports/<id>, #bans.
-//   api.js          the admin API (cookie sign-in, JSON errors)
-//   signin.js       the sign-in screen
-//   submissions.js  the queue and one submission (Play it via player.js, publish, reject, ban)
-//   reports.js      open reports; bans.js  banned ROMs
-//   ui.js           status line, confirm dialog, shared bits
+// The admin page, admin/index.html: a review desk for the owner. Sign in, then views chosen by the
+// address's hash, so Back and the links in the owner emails work:
+//   #home (default)        what needs you: counts, today's requests, setup    home.js
+//   #submissions           the queue as cartridges                            queue.js
+//   #review                the oldest waiting game on the desk                queue.js
+//   #submission/<id>       the review desk: play, facts, decide              desk.js (+ decide.js, player.js)
+//   #reports, #reports/<id> open reports and one in full                      reports.js
+//   #bans                  banned ROMs                                        bans.js
+// Shared: api.js (the admin API), signin.js (the front door), nav.js (tabs and counts), keys.js
+// (shortcuts and the help dialog), ui.js (toast, dialogs, states), library.js (the live catalog),
+// cartridge.js, flags.js, slug.js.
 import { initShell } from '../assets/js/shell.js';
 import { request, whenSignedOut } from './api.js';
 import { showBans } from './bans.js';
+import { showSubmission } from './desk.js';
+import { showHome } from './home.js';
+import { initKeys, setViewKeys } from './keys.js';
+import { loadCounts, setCurrentTab, showNav } from './nav.js';
+import { showOldest, showQueue } from './queue.js';
 import { showReport, showReports } from './reports.js';
 import { hideSignIn, initSignIn, showSignIn } from './signin.js';
-import { showSubmission, showSubmissions } from './submissions.js';
-import { newViewStatus, setStatus } from './ui.js';
+import { publicOrigin } from './slug.js';
+import { clearView, failureState, lcdState, newViewStatus, setStatus, showView } from './ui.js';
 
-const tabs = document.getElementById('tabs');
-const view = document.getElementById('view');
-let session = null; // { signedIn, publishing } while signed in
+let session = null; // { signedIn, publishing, publishTarget } while signed in
+
+const TAB_OF = { submission: 'submissions', review: 'submissions', submissions: 'submissions', reports: 'reports', bans: 'bans' };
 
 function route() {
   if (!session) return;
   newViewStatus();
+  setViewKeys({});
   const [name, id] = location.hash.replace(/^#/, '').split('/').map(decodeURIComponent);
-  const tab = name === 'submission' || !name ? 'submissions' : name;
-  for (const a of tabs.querySelectorAll('a[data-tab]')) {
-    if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
-    else a.removeAttribute('aria-current');
-  }
+  setCurrentTab(TAB_OF[name] || 'home');
   if (name === 'submission' && id) showSubmission(id, session);
+  else if (name === 'review') showOldest();
+  else if (name === 'submissions') showQueue();
   else if (name === 'reports' && id) showReport(id);
   else if (name === 'reports') showReports();
   else if (name === 'bans') showBans();
-  else showSubmissions();
+  else showHome();
 }
 
 function enter(s) {
   session = s;
   hideSignIn();
-  tabs.hidden = false;
+  showNav(true);
   route();
+  if (TAB_OF[location.hash.slice(1).split('/')[0]]) loadCounts();
 }
 
-function leave(note) {
+function leave(why) {
   session = null;
-  tabs.hidden = true;
-  view.hidden = true;
-  view.replaceChildren();
-  showSignIn(note);
+  showNav(false);
+  clearView();
+  setStatus('');
+  showSignIn(why);
 }
 
 async function signOut() {
   try {
     await request('session', { method: 'DELETE' });
-    leave('Signed out.');
+    leave('Signed out. See you next time.');
   } catch (err) {
     setStatus(`Could not sign out: ${err.message}`, 'bad');
   }
@@ -63,15 +71,22 @@ async function start() {
   try {
     enter(await request('session', { signIn: true }));
   } catch (err) {
-    if (err.status === 401) leave('');
-    else if (err.status === 404) setStatus('The admin page is not available at this address. Use the admin address of the site.', 'bad');
-    else setStatus(err.message, 'bad');
+    if (err.status === 401) {
+      leave('');
+      return;
+    }
+    const unavailable = err.status === 404
+      ? lcdState('No admin', 'The admin page isn’t here', 'Open the admin address of the site (admin.playbrewretro.com).')
+      : failureState(err, start);
+    showView(unavailable);
   }
 }
 
 initShell();
 initSignIn(enter);
-whenSignedOut(() => leave('Your session ended. Sign in again to carry on.'));
+initKeys(() => session !== null);
+whenSignedOut(() => leave('Your session ended, so you were signed out. Sign in again to carry on where you were.'));
 document.getElementById('sign-out').addEventListener('click', signOut);
+document.getElementById('public-link').href = `${publicOrigin()}/`;
 window.addEventListener('hashchange', route);
 start();

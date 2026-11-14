@@ -1,0 +1,31 @@
+// A game drawn as the library draws it (the site's .cart: cover as label art, title, creator), so
+// the owner judges a submission exactly as visitors will meet it. The cover is pixel art at
+// 160x144; CSS keeps it pixelated at every size.
+import { el, verifiedBadge } from '../assets/js/dom.js';
+
+/**
+ * `game`: { title, creator, cover (URL or null), verified? }. `tag` is the outer element ('a' with
+ * `href` for a link, 'div' for a preview).
+ */
+export function cartridge(game, { tag = 'div', href = null, cls = '', eager = false } = {}) {
+  const cover = game.cover
+    ? el('img', { class: 'cover', src: game.cover, alt: '', width: '160', height: '144', decoding: 'async', loading: eager ? 'eager' : 'lazy' })
+    : el('span', { class: 'cart-screen' }, 'No cover');
+  return el(tag, { class: `cart ${cls}`.trim(), href },
+    el('span', { class: 'cart-shell' },
+      el('span', { class: 'cart-label' },
+        el('span', { class: 'cart-art' }, cover),
+        el('span', { class: 'cart-title' }, game.title || 'Untitled'),
+        el('span', { class: 'cart-foot' }, el('span', { class: 'cart-by' }, `by ${game.creator || 'unknown'}`),
+          game.verified ? verifiedBadge('cart-flag', 'Verified') : null))));
+}
+
+/** The same shape with nothing in it, for skeletons. */
+export function blankCartridge() {
+  return el('span', { class: 'cart is-blank', 'aria-hidden': 'true' },
+    el('span', { class: 'cart-shell' },
+      el('span', { class: 'cart-label' },
+        el('span', { class: 'cart-art' }),
+        el('span', { class: 'cart-title' }, 'Loading'),
+        el('span', { class: 'cart-foot' }, el('span', { class: 'cart-by' }, 'by …')))));
+}

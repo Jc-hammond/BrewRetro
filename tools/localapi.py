@@ -14,6 +14,7 @@ returns. Same routes, check order, status codes and error codes as production; s
     the moderation word lists           read from the worker's MODERATION block (moderation.py)
     publishing as a commit on GitHub    add_game.py's edit of the local site folder (no git)
     owner emails and usage alerts       not sent
+    the request estimate (D1 usage_days) not kept: the overview says it is not sampled
 
 The sign-in cookie, its HMAC and the Origin rule are the worker's; the server is plain http on
 127.0.0.1, so the cookie is never marked Secure here.
@@ -41,7 +42,7 @@ from catalog import CatalogError, load_games, read_catalog_text, rom_shas_of, sl
 from files import atomic_write_text
 from moderation import WordFilter
 from rules import (
-    ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN, BAN_BODY_MAX, BAN_REASON_MAX, EMAIL_MAX, EMAIL_RE, PUBLISH_BODY_MAX,
+    ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN, BAN_BODY_MAX, DAILY_REQUEST_LIMIT, BAN_REASON_MAX, EMAIL_MAX, EMAIL_RE, PUBLISH_BODY_MAX,
     QUEUE_MAX, REPORT_BODY_MAX, REPORT_DETAILS_MAX, REPORT_DETAILS_MIN, REPORT_REASONS, REPORTS_OPEN_MAX,
     REPORTS_PER_DAY, SESSION_BODY_MAX, SESSION_COOKIE, SESSION_LABEL, SESSION_MAX_AGE_S, SHA256_RE, SLUG_MAX,
     STATS_BODY_MAX, STATS_MAX_AGE, SUBMISSION_BODY_MAX, SUBMISSIONS_PER_DAY, client_day_hash, is_valid_id,
@@ -54,6 +55,9 @@ from submission import (
 )
 
 DEFAULT_TOKEN = "dev-token-local-only"
+# Where Approve & publish writes here (the worker answers "github"): add_game.py's edit of the
+# served site folder, always on. The admin page words its publish button from this.
+PUBLISH_TARGET = "site-folder"
 
 ROUTE_ITEM = re.compile(r"^/api/admin/submissions/([^/]+)(/rom|/cover|/publish)?$")
 ROUTE_BAN = re.compile(r"^/api/admin/bans/([^/]+)$")
@@ -385,6 +389,10 @@ class LocalApi:
             return self._report(req)
         if path == "/api/admin/session":
             return self._session(req)
+        if path == "/api/admin/overview":
+            _allow(req.method, "GET")
+            self._authorize(req)
+            return json_response(200, self._overview())
         if path == "/api/admin/submissions":
             _allow(req.method, "GET")
             self._authorize(req)
@@ -620,7 +628,7 @@ class LocalApi:
         token = self._token()
         if not self._on_admin_host(req):
             raise ApiError(404, "not_found", "No such API route.")
-        signed_in = {"signedIn": True, "publishing": True}  # local publishing is always on
+        signed_in = {"signedIn": True, "publishing": True, "publishTarget": PUBLISH_TARGET}
         if req.method == "GET":
             self._authorize(req)
             return json_response(200, signed_in)
@@ -633,6 +641,21 @@ class LocalApi:
             raise ApiError(401, "unauthorized", "That is not the admin token.")
         value = session_value(token, int(self.now() * 1000) + SESSION_MAX_AGE_S * 1000)
         return json_response(200, signed_in, {"Set-Cookie": _session_cookie(req, value, SESSION_MAX_AGE_S)})
+
+    # --- GET /api/admin/overview ------------------------------------------------------------
+    def _overview(self) -> Dict[str, Any]:
+        """The admin page's home, as the worker's: counts, today's request estimate, what is on."""
+        pending = self._summaries()
+        return {
+            "pending": len(pending),
+            "oldestPendingAt": pending[0]["receivedAt"] if pending else None,
+            "reports": len(self.reports.ids()),
+            "bans": len(self.bans.all()),
+            # Nothing here samples requests: serve.py answers every static file too, and the
+            # free plan's limit does not apply.
+            "usage": {"day": utc_day(self.now()), "estimate": None, "limit": DAILY_REQUEST_LIMIT, "sampled": False},
+            "setup": {"publishing": True, "publishTarget": PUBLISH_TARGET, "email": False},
+        }
 
     # --- /api/admin/submissions ------------------------------------------------------------
 

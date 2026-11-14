@@ -11,7 +11,7 @@
  *   SUBMISSIONS          KV namespace: the pending queue, ROM bans and reports. Missing -> 503 storage_unavailable.
  *   DB                   D1 database: play counts, likes, the request estimate and the email cap
  *                        (tables create themselves). Missing -> the stats routes answer 503
- *                        stats_unavailable and no email is sent.
+ *                        stats_unavailable, requests are not estimated and no email is sent.
  *   ADMIN_TOKEN          secret, at least 16 characters. Missing/short -> 503 admin_disabled.
  *   ADMIN_HOST           optional; the admin page's host name. When set, /admin/ and the sign-in
  *                        cookie work only there.
@@ -27,8 +27,9 @@
  * sign-in cookie:
  *   POST   /api/submissions                    multipart rom + cover + meta (+ honeypot website) -> 201 { id }
  *   POST   /api/reports                        { slug, reason, details?, contactEmail?, website } -> 201 { id }
- *   GET    /api/admin/session                  admin: { signedIn: true, publishing }
+ *   GET    /api/admin/session                  admin: { signedIn: true, publishing, publishTarget }
  *   POST   /api/admin/session                  { token } -> sets the brew_admin cookie
+ *   GET    /api/admin/overview                 admin: { pending, oldestPendingAt, reports, bans, usage, setup }
  *   DELETE /api/admin/session                  clears the cookie
  *   GET    /api/admin/submissions              admin: { submissions: [summary] }, oldest first
  *   GET    /api/admin/submissions/<id>         admin: the stored record
@@ -50,8 +51,9 @@
  *   /admin/...                                 the admin page from env.ASSETS; the site's 404 off ADMIN_HOST
  *   everything else                            env.ASSETS, untouched (should this worker be asked)
  *
- * About 1 in 20 invocations adds 20 to today's request estimate (D1), and the owner is emailed
- * when it crosses 50%, 80% and 100% of the free plan's daily limit.
+ * With DB bound, about 1 in 20 invocations adds 20 to today's request estimate (the admin page's
+ * meter); with email set up too, the owner is emailed when it crosses 50%, 80% and 100% of the
+ * free plan's daily limit.
  *
  * A few pure helpers are exported by name for the browser tests in tests/worker/.
  */
@@ -188,6 +190,8 @@ export const SQL = Object.freeze({
   usageAlert: 'UPDATE usage_days SET alerted = ?2 WHERE day = ?1 AND alerted < ?2',
   // ?1 day, ?2 emails allowed today: changes (and counts the email) only while under the cap
   emailCount: 'INSERT INTO usage_days (day, emails) VALUES (?1, 1) ON CONFLICT (day) DO UPDATE SET emails = emails + 1 WHERE emails < ?2',
+  // ?1 day: today's estimate so far (no row yet means none sampled)
+  usageGet: 'SELECT requests FROM usage_days WHERE day = ?1',
 });
 /* SQL:END */
 
@@ -1230,6 +1234,8 @@ async function recordUsage(request, env, ctx, deps) {
   const day = utcDay(nowMs);
   await ensureSchema(db);
   const row = await db.prepare(SQL.usageAdd).bind(day, USAGE_SAMPLE).first();
+  // Without email nothing is marked as alerted, so alerts still work if email is set up later today.
+  if (!emailConfig(env)) return;
   const threshold = row ? crossedThreshold(Number(row.requests), Number(row.alerted)) : null;
   if (threshold === null) return;
   // Conditional update: of several requests crossing at once, only one sees a change and emails.
@@ -1240,10 +1246,11 @@ async function recordUsage(request, env, ctx, deps) {
 
 /**
  * Counts this invocation towards today's estimate: one in USAGE_SAMPLE adds USAGE_SAMPLE, so
- * the cost is one D1 write per 20 requests. Only while usage emails can be sent.
+ * the cost is one D1 write per 20 requests. Runs whenever DB is bound, so the admin page's meter
+ * works without email; only the alerts need email.
  */
 function sampleUsage(request, env, ctx, deps) {
-  if (!env.DB || !ctx || typeof ctx.waitUntil !== 'function' || !emailConfig(env)) return;
+  if (!env.DB || !ctx || typeof ctx.waitUntil !== 'function') return;
   if (deps.random() >= 1 / USAGE_SAMPLE) return;
   ctx.waitUntil(recordUsage(request, env, ctx, deps).catch((err) => console.error('usage count failed', err)));
 }
@@ -1483,7 +1490,7 @@ async function openAdmin(request, env, deps, allow) {
   return kv;
 }
 
-/** GET: am I signed in (and can I publish)? POST { token }: sign in. DELETE: sign out. */
+/** GET: am I signed in (and how do I publish)? POST { token }: sign in. DELETE: sign out. */
 async function handleAdminSession(request, env, deps, rest) {
   if (rest.length !== 0) throw notFound();
   const allow = 'GET, POST, DELETE';
@@ -1491,7 +1498,8 @@ async function handleAdminSession(request, env, deps, rest) {
   const token = adminToken(env);
   const url = new URL(request.url);
   if (!onAdminHost(env, url)) throw notFound();
-  const signedIn = { signedIn: true, publishing: publishConfig(env) !== null };
+  const { publishing, publishTarget } = setupOf(env);
+  const signedIn = { signedIn: true, publishing, publishTarget };
   if (request.method === 'GET') {
     await requireAdmin(request, env, deps);
     return json(200, signedIn);
@@ -1507,6 +1515,50 @@ async function handleAdminSession(request, env, deps, rest) {
   }
   const value = await sessionValue(token, deps.now() + SESSION_MAX_AGE_S * 1000);
   return json(200, signedIn, { 'Set-Cookie': sessionCookie(url, value, SESSION_MAX_AGE_S) });
+}
+
+/**
+ * What is switched on, without any secret value. `publishTarget` says where Approve & publish
+ * writes ('github', or null when it is off), so the page words its buttons from it; the local API
+ * answers 'site-folder'.
+ */
+function setupOf(env) {
+  const publishing = publishConfig(env) !== null;
+  return { publishing, publishTarget: publishing ? 'github' : null, email: emailConfig(env) !== null };
+}
+
+/** Today's request estimate for the meter; `estimate` is null when it is not sampled or D1 fails. */
+async function usageToday(env, nowMs) {
+  const usage = { day: utcDay(nowMs), estimate: null, limit: DAILY_REQUEST_LIMIT, sampled: Boolean(env.DB) };
+  if (!env.DB) return usage;
+  try {
+    await ensureSchema(env.DB);
+    const requests = await env.DB.prepare(SQL.usageGet).bind(usage.day).first('requests');
+    usage.estimate = requests === null ? 0 : Number(requests);
+  } catch (err) {
+    console.error('usage read failed', err);
+  }
+  return usage;
+}
+
+/**
+ * GET: the admin page's home. Three KV lists (of the free plan's 1,000 a day) and one D1 read;
+ * counts only, so nothing private is in it.
+ */
+async function handleAdminOverview(request, env, deps, rest) {
+  if (rest.length !== 0) throw notFound();
+  const kv = await openAdmin(request, env, deps, 'GET');
+  const [submissions, reports, bans, usage] = await Promise.all([
+    listSubmissions(kv), countKeys(kv, 'rep:', Infinity), countKeys(kv, 'ban:', Infinity), usageToday(env, deps.now()),
+  ]);
+  return json(200, {
+    pending: submissions.length,
+    oldestPendingAt: submissions.length ? submissions[0].receivedAt : null,
+    reports,
+    bans,
+    usage,
+    setup: setupOf(env),
+  });
 }
 
 /** rest: [] for the collection, [id], or [id, 'rom' | 'cover' | 'publish']. */
@@ -2076,6 +2128,7 @@ const PUBLIC_ROUTES = {
 const ADMIN_PREFIX = '/api/admin/';
 const ADMIN_ROUTES = {
   session: handleAdminSession,
+  overview: handleAdminOverview,
   submissions: handleAdminSubmissions,
   bans: handleAdminBans,
   reports: handleAdminReports,

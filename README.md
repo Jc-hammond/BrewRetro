@@ -52,20 +52,22 @@ To remove one: `python3 tools/remove_game.py <slug> --dry-run`, then `--yes`; it
 ### Review submissions
 
 Open https://admin.playbrewretro.com and sign in with the `ADMIN_TOKEN` secret (a password
-manager can keep it; you stay signed in on that browser for 7 days). The page lists pending
-submissions with their flags. Open one to see every field, the cover at 1x and enlarged, the ROM
-facts, and review.py's checklist; **Play it** runs the pending ROM in the site's own player.
-Then:
+manager can keep it; you stay signed in on that browser for 7 days). **Home** says what needs
+you: how many games are waiting, open reports, bans, today's request meter and what is set up.
+**Start reviewing** opens the review desk on the oldest waiting game: it is ready to play in the
+site's own handheld (press Play), beside everything players will see and what only you see, with
+anything flagged called out on top. Then, in the bar at the bottom:
 
 - **Approve & publish** adds the game exactly as `review.py approve` would, as one commit to the
-  repository (optionally with your own URL name), and removes the submission. Cloudflare deploys
-  the commit a minute or two later. If GitHub was busy (409) or a step failed, press it again:
-  a game that already went in is never added twice.
-- **Reject** deletes the submission; **Reject & ban ROM** also refuses that exact ROM from then
-  on (with an optional private reason).
+  repository (under the URL name shown, which you can change), and removes the submission.
+  Cloudflare deploys the commit a minute or two later. If GitHub was busy (409) or a step failed,
+  press it again: a game that already went in is never added twice.
+- **Reject** deletes the submission; **Reject & ban** also refuses that exact ROM from then on
+  (with a private note for the ban list).
 
-The Reports tab lists open reports (open one for the details and the game's page, dismiss it when
-dealt with); the Bans tab lists banned ROMs and lifts bans. Every action asks first.
+Every action asks first; then the desk moves on to the next waiting game. Press `?` for keyboard
+shortcuts. Reports shows open reports (open one for the details, the live game and how to take a
+game down; dismiss it when dealt with); Bans lists banned ROMs and lifts bans.
 
 New submissions and reports, and the daily request limit filling up, can be emailed to you (see
 One-time Cloudflare setup). The same work is still possible from the command line:
@@ -145,8 +147,8 @@ Variables and Secrets), for Production and Preview if you use it:
 1. **KV namespace binding `SUBMISSIONS`**: create a namespace under Storage & Databases → KV and
    bind it. Without it, uploads answer 503 `storage_unavailable`.
 2. **D1 database binding `DB`**: create a database under Storage & Databases → D1 and bind it.
-   The worker creates its tables itself. Without it, play counts and likes are hidden, no email
-   is sent, and everything else works.
+   The worker creates its tables itself. Without it, play counts and likes are hidden, the admin
+   page's request meter is off, no email is sent, and everything else works.
 3. **Secret `ADMIN_TOKEN`**, at least 16 characters, for example from
    `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. Keep a copy in your password
    manager (and in `BREW_RETRO_ADMIN_TOKEN` for `review.py`). Without it the admin routes answer

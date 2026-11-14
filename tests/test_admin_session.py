@@ -59,7 +59,7 @@ class SignInTests(SessionCase):
     def test_sign_in_sets_a_signed_http_only_strict_cookie(self):
         status, h, data = self.sign_in()
         self.assertEqual(status, 200, data)
-        self.assertEqual(data, {"signedIn": True, "publishing": True})
+        self.assertEqual(data, {"signedIn": True, "publishing": True, "publishTarget": "site-folder"})
         expiry = int(T0 * 1000) + SESSION_MAX_AGE_S * 1000
         value = localapi.session_value(TOKEN, expiry)
         self.assertEqual(h["set-cookie"],
@@ -99,7 +99,7 @@ class SignInTests(SessionCase):
         self.assertEqual((status, data["error"]["code"]), (401, "unauthorized"))
         cookie = self.signed_in_cookie()
         status, _, data = self.req("GET", "/api/admin/session", cookie=cookie, origin=None)
-        self.assertEqual((status, data), (200, {"signedIn": True, "publishing": True}))
+        self.assertEqual((status, data), (200, {"signedIn": True, "publishing": True, "publishTarget": "site-folder"}))
         status, _, data = self.req("GET", "/api/admin/session", token=TOKEN, origin=None)
         self.assertEqual(status, 200, "the Bearer token works too")
         status, h, data = self.req("DELETE", "/api/admin/session", cookie=cookie)
