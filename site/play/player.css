@@ -510,7 +510,9 @@ html, body {
   box-shadow: inset 0 0.5cqw 0.7cqw rgba(0, 0, 0, 0.34), var(--nub-lip);
   cursor: pointer;
 }
-.nub::before { content: ""; position: absolute; inset: -2.6cqw -1.2cqw; }  /* bigger hit area */
+/* A bigger hit area, and never under 44px: on a small handheld (a foldable's cover screen) the
+   scaled one would be about 43 by 36. */
+.nub::before { content: ""; position: absolute; inset: min(-2.6cqw, (5.6cqw - 44px) / 2) min(-1.2cqw, (10.5cqw - 44px) / 2); }
 .nub svg { width: 3.9cqw; height: 3.9cqw; fill: currentColor; }
 .nub:hover { background: color-mix(in oklab, var(--recess), var(--recess-fg) 10%); }
 .nub:active, .nub[aria-expanded="true"] { box-shadow: inset 0 0.7cqw 1cqw rgba(0, 0, 0, 0.5), var(--nub-lip); }
