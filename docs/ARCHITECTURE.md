@@ -14,7 +14,7 @@ Both are custom domains of one Cloudflare Pages project (`brewretro`, also at `b
 | `site/_worker.js` | The whole backend: one plain-JavaScript ES module (Cloudflare Pages "advanced mode"). |
 | `site/_routes.json` | Which paths run the worker: `/api/*`, `/admin`, `/admin/*` and `/_worker.js`. Everything else is served as a static file without running it. |
 | `site/_headers` | Response headers for static files: a one-day `Cache-Control` for `/games/*` and `/vendor/*`. |
-| `site/manifest.webmanifest` | Home-screen app setup: added to a phone's home screen, the site opens full screen under its own icon. The public pages link it and `assets/img/apple-touch-icon.png`. The PNG icons are drawn by `tools/make_icons.py` (phones cannot use the SVG favicon). There is no service worker, so it needs a connection. |
+| `site/manifest.webmanifest` | Home-screen app setup: added to a phone's home screen, the site opens full screen under its own icon. The public pages link it and `assets/img/apple-touch-icon.png`. The PNG icons are drawn by `tools/make_icons.py` (phones cannot use the SVG favicon). There is no service worker, so it needs a connection. The admin page has its own `site/admin/manifest.webmanifest` (scope `/admin/`, a yellow cartridge icon), so it installs as a separate app. |
 | `site/admin/` | The admin page, a review desk (`admin/index.html` and its modules): sign in, home overview, the queue, play, publish, reject, reports, bans. |
 | `site/games.json`, `site/games/<slug>/` | The catalog and each game's `<slug>.gbc` and `cover.png`. |
 | `site/play/` | The player, `play/index.html`: a handheld-shaped frame around the binjgb emulator. Built to be iframed. |

@@ -4,7 +4,7 @@
 import { absUrl, findGame, gamePageHref, libraryHref, loadCatalog, playerHref } from './catalog.js';
 import { copyText } from './clipboard.js';
 import { PLAYER_MESSAGE_TAG, SLUG_RE } from './contract.js';
-import { el, icon, verifiedBadge } from './dom.js';
+import { bringIntoView, el, icon, verifiedBadge } from './dom.js';
 import { colourSupport, formatDate, formatSize, formatSizeShort, tagLabel } from './format.js';
 import { playsAndLike } from './like.js';
 import { embedSnippet, installPrompt, remixPrompt, tryOnDevicePrompt } from './prompts.js';
@@ -49,11 +49,14 @@ if (SLUG_RE.test(slug)) {
   document.getElementById('device').append(iframe);
 }
 
-// The player's shell colour picker re-tints the page (it also writes the storage key).
+// The player's shell colour picker re-tints the page (it also writes the storage key), and a
+// game that starts gets the whole handheld on screen (on a short phone its keys begin below it).
 window.addEventListener('message', (e) => {
   if (!iframe || e.source !== iframe.contentWindow || e.origin !== location.origin) return;
   const d = e.data;
-  if (d && d.source === PLAYER_MESSAGE_TAG && d.type === 'shell' && typeof d.shell === 'string') applyShell(d.shell);
+  if (!d || d.source !== PLAYER_MESSAGE_TAG) return;
+  if (d.type === 'shell' && typeof d.shell === 'string') applyShell(d.shell);
+  else if (d.type === 'started') bringIntoView(iframe.parentElement);
 });
 
 /* ------------------------------------------------------------------ */

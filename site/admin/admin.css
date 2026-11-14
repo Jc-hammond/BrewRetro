@@ -38,6 +38,14 @@
 
 /* ========== 2. Frame: header, nav, toast, page ========== */
 
+/* Installed to the home screen the page may run edge to edge (viewport-fit=cover): keep the frame
+   clear of the status bar and, on a phone held sideways, the camera. All zero otherwise. */
+.admin-header { padding-top: env(safe-area-inset-top, 0px); }
+.admin-page .wrap {
+  padding-left: max(var(--gutter), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--gutter), env(safe-area-inset-right, 0px));
+}
+.admin-footer { padding-bottom: env(safe-area-inset-bottom, 0px); }
 .admin-header .wrap { flex-wrap: wrap; column-gap: 20px; row-gap: 0; }
 .admin-header .brand { min-height: 44px; }
 .admin-mark {
@@ -121,7 +129,7 @@
 .toast {
   position: fixed;
   z-index: 40;
-  top: 12px;
+  top: calc(12px + env(safe-area-inset-top, 0px));
   left: 50%;
   display: flex;
   align-items: center;
@@ -136,7 +144,7 @@
   translate: -50% 0;
 }
 @media (min-width: 720px) {
-  .toast { top: 76px; left: auto; right: 16px; width: min(460px, calc(100% - 32px)); translate: none; }
+  .toast { top: calc(76px + env(safe-area-inset-top, 0px)); left: auto; right: max(16px, env(safe-area-inset-right, 0px)); width: min(460px, calc(100% - 32px)); translate: none; }
 }
 .toast[data-kind=""], .toast:empty { display: none; }
 .toast[data-kind="bad"] { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-ink); }
@@ -271,6 +279,18 @@
 .door-ab { display: flex; gap: 6px; transform: rotate(-24deg); }
 .door-ab i { width: 18px; height: 18px; border-radius: 50%; background: #26262c; }
 @media (min-width: 760px) { .door-ab i { width: 26px; height: 26px; } }
+/* A short screen (a phone's cover display, any phone on its side): a smaller handheld, beside
+   the form where there is room, so the token field is on the first screen. */
+@media (max-height: 640px) and (max-width: 759px), (max-height: 480px) {
+  .door { gap: 20px; padding-top: 20px; }
+  .door-device { width: 96px; gap: 10px; padding: 9px 8px; border-radius: 10px 10px 26px 10px; }
+  .door-bezel { padding: 7px; }
+  .door-cursor { display: none; }
+  .door-ab i { width: 14px; height: 14px; }
+}
+@media (max-height: 480px) and (min-width: 520px) {
+  .door { grid-template-columns: 96px minmax(0, 440px); justify-content: center; align-items: start; gap: 32px; }
+}
 .door[data-state="bad"] .door-screen { color: #f4c58a; }
 .door[data-state="ok"] .door-cursor { display: none; }
 .door-panel { width: 100%; max-width: 440px; }
@@ -306,7 +326,7 @@
 .home-head .lede { max-width: 52ch; margin: 0; }
 
 .tiles { display: grid; gap: 12px; margin-top: 32px; }
-@media (min-width: 720px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
+@media (min-width: 560px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
 .tile {
   position: relative;
   display: grid;
@@ -325,7 +345,7 @@
   transition: transform 70ms ease, box-shadow 70ms ease;
 }
 .tile:not(:has(.tile-note)) { grid-template-areas: "lcd name" "lcd name"; }
-@media (min-width: 720px) {
+@media (min-width: 560px) {
   .tile, .tile:not(:has(.tile-note)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "lcd" "name" "note"; align-content: start; justify-items: start; row-gap: 8px; padding: 20px; }
 }
 .tile:hover { background: var(--sunk); }
@@ -343,10 +363,10 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-@media (min-width: 720px) { .tile-lcd { margin-bottom: 4px; font-size: 2.8rem; } }
+@media (min-width: 560px) { .tile-lcd { margin-bottom: 4px; font-size: 2.8rem; } }
 .tile-name { grid-area: name; font: 800 var(--fs-name)/1 var(--display); font-stretch: condensed; text-transform: uppercase; }
 .tile-note { grid-area: note; color: var(--muted); font-size: var(--fs-small); }
-@media (max-width: 719px) {
+@media (max-width: 559px) {
   .tile-name { align-self: end; }
   .tile:not(:has(.tile-note)) .tile-name { align-self: center; }
   .tile-note { align-self: start; margin-top: 4px; }
@@ -479,8 +499,10 @@
 
 .desk-grid { display: grid; gap: 24px; margin-top: 24px; }
 /* Wide: the handheld on the left, staying in view; the flags (if any) and the fact sheet beside
-   it. Narrow: flags, then the handheld, then the facts. */
-@media (min-width: 960px) {
+   it. Narrow: flags, then the handheld, then the facts. An unfolded foldable or a small tablet on
+   its side is narrower than "wide" but too short to stack them, so it gets the two panes from
+   720px, once it is tall enough to show the whole handheld above the decision bar. */
+@media (min-width: 960px) and (min-height: 481px), (min-width: 720px) and (min-height: 560px) and (orientation: landscape) {
   .desk-grid { grid-template-columns: var(--device-w) minmax(0, 1fr); grid-template-areas: "play sheets"; gap: 16px 40px; align-items: start; }
   .desk-grid.has-flags { grid-template-areas: "play callout" "play sheets"; }
   .desk-grid > .callout { grid-area: callout; }
@@ -488,7 +510,8 @@
   .desk-grid > .desk-sheets { grid-area: sheets; }
 }
 .desk-device { width: min(100%, var(--device-w)); }
-@media (max-width: 959px) { .desk-device { width: min(100%, 320px, max(240px, (100svh - 300px) * 5 / 8)); } }
+/* Stacked: as large as shows whole above the decision bar (150px: the bar's two rows on a phone). */
+@media (max-width: 959px) { .desk-device { width: min(100%, 320px, max(240px, (100svh - 150px) * 5 / 8)); } }
 .desk-device.is-blank { background: var(--sunk); }
 .desk-player-foot { display: grid; justify-items: center; gap: 8px; margin-top: 12px; }
 .desk-note { max-width: 44ch; margin: 0; color: var(--muted); font-size: var(--fs-small); text-align: center; }
@@ -618,6 +641,23 @@
   .decide .btn { padding-inline: 12px; }
   .decide .btn-approve { grid-column: 1 / -1; margin-left: 0; }
 }
+/* A phone on its side has no room for the drawn handheld, so its box fills the width and the
+   player shows its screen layout, D-pad left and buttons right. The decision must still be one
+   tap away after playing, so the bar stays stuck to the bottom as a slim strip and the game gets
+   the rest of the screen's height (site.css would give it all of it). */
+@media (orientation: landscape) and (max-height: 480px) {
+  :root:has(.decide) { --decide-slim: 58px; scroll-padding-bottom: var(--decide-slim); }
+  .desk-device { width: 100%; height: calc(100svh - var(--decide-slim)); }
+  .decide {
+    bottom: 0;
+    margin-top: 16px;
+    padding-block: 4px calc(2px + env(safe-area-inset-bottom, 0px));
+    border-width: 2px 0 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .decide .btn { min-height: 44px; padding-block: 6px; }
+}
 
 
 /* ========== 8. Reports and bans ========== */
@@ -660,7 +700,7 @@
 .reason-warn { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-ink); }
 
 .report-desk { display: grid; gap: 24px; padding-top: 16px; }
-@media (min-width: 860px) { .report-desk { grid-template-columns: 200px minmax(0, 1fr); gap: 40px; align-items: start; } }
+@media (min-width: 560px) { .report-desk { grid-template-columns: 200px minmax(0, 1fr); gap: 40px; align-items: start; } }
 .report-game-col { display: grid; gap: 12px; justify-items: center; }
 .report-game-col .cart-preview { width: min(100%, 200px); }
 .report-body { display: grid; gap: 16px; min-width: 0; }
@@ -734,6 +774,12 @@
 .sheet.is-blank { min-height: 280px; }
 .bar-h1 { height: 2.8rem; }
 .bar-btn { height: 44px; margin-top: 4px; border-radius: 10px; }
+
+/* Touch screens: the small targets grow from 40px to a fingertip's 44px. */
+@media (pointer: coarse) {
+  .btn-small, .admin-tools .btn, .crumb, .callout-jump, .ban-hash summary { min-height: 44px; }
+  .key-button, .toast-close { width: 44px; height: 44px; }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   [aria-busy="true"] .is-blank, [aria-busy="true"] .bar { animation: blink 1.4s steps(2, jump-none) infinite; }

@@ -4,7 +4,7 @@
 // never has a public address. The player waits for its Play button, so nothing starts (or makes
 // a sound) by itself. Nothing is saved or counted in local mode.
 import { PLAYER_MESSAGE_TAG } from '../assets/js/contract.js';
-import { el } from '../assets/js/dom.js';
+import { bringIntoView, el } from '../assets/js/dom.js';
 import { request } from './api.js';
 
 const PLAYER_SRC = '../play/index.html?local=1';
@@ -42,6 +42,13 @@ export function handheld(rec) {
     note.textContent = '';
   }
 
+  // A game that starts gets the whole handheld on screen, above the decision bar.
+  const onMessage = (e) => {
+    if (!device.isConnected) { window.removeEventListener('message', onMessage); return; }
+    if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
+    if (e.data && e.data.source === PLAYER_MESSAGE_TAG && e.data.type === 'started') bringIntoView(device);
+  };
+  window.addEventListener('message', onMessage);
   retry.addEventListener('click', load);
   load();
   return {

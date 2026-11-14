@@ -61,3 +61,19 @@ export function showCount(counter, length, limit) {
   counter.textContent = length >= limit * COUNTER_SHOW_AT ? `${length} / ${limit}` : '';
   counter.classList.toggle('is-near', length >= limit * COUNTER_NEAR_LIMIT);
 }
+
+/**
+ * Scroll `node` wholly onto the screen if any of it is off: to the top when it is taller than
+ * the screen, otherwise by the least that shows it. Used when a game starts, so a handheld that
+ * was drawn part-way down a short screen is all there to play on.
+ */
+export function bringIntoView(node) {
+  const box = node.getBoundingClientRect();
+  // What a sticky bar covers (the page's scroll-padding-bottom) is not on screen either.
+  const visible = window.innerHeight - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0);
+  if (box.top >= 0 && box.bottom <= visible) return;
+  node.scrollIntoView({
+    block: box.height >= visible ? 'start' : 'nearest',
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+  });
+}
