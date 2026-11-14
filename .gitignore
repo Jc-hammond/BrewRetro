@@ -1,0 +1,20 @@
+# Local development data: pending submissions and the stats database (tools/serve.py, review.py fetch)
+.local/
+# Any stats database put elsewhere with --stats-db
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Build output and owner-only material
+chromatic-hub-site.zip
+_backups/
+_incoming/
+
+# Secrets
+.env
+.env.local
+
+# Python and macOS clutter
+__pycache__/
+.DS_Store

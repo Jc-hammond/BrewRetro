@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RUNNING worker tests</title>
+<link rel="icon" href="data:,">
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
+  #summary { font-size: 20px; font-weight: 700; padding: 8px 12px; border-radius: 6px; }
+  #summary.pass { background: #d8f5dc; color: #0a5a1a; }
+  #summary.fail { background: #fbdcdc; color: #8a0d0d; }
+  ol { padding-left: 24px; }
+  li.pass::marker { color: #0a7a2a; }
+  li.fail { color: #8a0d0d; font-weight: 600; }
+  pre { white-space: pre-wrap; margin: 2px 0 6px; font-weight: 400; }
+</style>
+</head>
+<body>
+<h1>site/_worker.js tests</h1>
+<p id="summary">Running…</p>
+<ol id="list"></ol>
+<script type="module">import(`./run.js?v=${Date.now()}`).catch((e) => { document.title = "FAIL load"; document.getElementById("summary").textContent = "Failed to load tests: " + e; console.error(e); });</script>
+</body>
+</html>

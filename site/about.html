@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>About — Chromatic Hub</title>
+  <meta name="description" content="What Chromatic Hub is, how to install a homebrew game on your ModRetro Chromatic with Codex, and the rules for the library.">
+  <script>try{var s=localStorage.getItem("chromatic-hub:shell");if(/^(inferno|leaf|bubblegum|volt|midnight)$/.test(s))document.documentElement.dataset.shell=s}catch(e){}</script>
+  <link rel="stylesheet" href="assets/css/site.css">
+  <link rel="icon" href="assets/img/icon.svg" type="image/svg+xml">
+  <link rel="modulepreload" href="assets/js/contract.js">
+  <link rel="modulepreload" href="assets/js/dom.js">
+  <link rel="modulepreload" href="assets/js/shell.js">
+  <link rel="modulepreload" href="assets/js/site.js">
+  <link rel="modulepreload" href="assets/js/storage.js">
+  <script type="module" src="assets/js/about.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="index.html"><svg class="wordmark" viewBox="0 0 75 11" width="150" height="22" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path class="wm-ink" d="M1 2h3v1h-3zM0 3h1v1h-1zM4 3h1v1h-1zM0 4h1v1h-1zM0 5h1v1h-1zM0 6h1v1h-1zM0 7h1v1h-1zM4 7h1v1h-1zM1 8h3v1h-3zM6 2h1v1h-1zM10 2h1v1h-1zM6 3h1v1h-1zM10 3h1v1h-1zM6 4h1v1h-1zM10 4h1v1h-1zM6 5h5v1h-5zM6 6h1v1h-1zM10 6h1v1h-1zM6 7h1v1h-1zM10 7h1v1h-1zM6 8h1v1h-1zM10 8h1v1h-1zM12 2h4v1h-4zM12 3h1v1h-1zM16 3h1v1h-1zM12 4h1v1h-1zM16 4h1v1h-1zM12 5h4v1h-4zM12 6h1v1h-1zM14 6h1v1h-1zM12 7h1v1h-1zM15 7h1v1h-1zM12 8h1v1h-1zM16 8h1v1h-1zM19 2h3v1h-3zM18 3h1v1h-1zM22 3h1v1h-1zM18 4h1v1h-1zM22 4h1v1h-1zM18 5h1v1h-1zM22 5h1v1h-1zM18 6h1v1h-1zM22 6h1v1h-1zM18 7h1v1h-1zM22 7h1v1h-1zM19 8h3v1h-3zM24 2h1v1h-1zM28 2h1v1h-1zM24 3h2v1h-2zM27 3h2v1h-2zM24 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1zM24 5h1v1h-1zM26 5h1v1h-1zM28 5h1v1h-1zM24 6h1v1h-1zM28 6h1v1h-1zM24 7h1v1h-1zM28 7h1v1h-1zM24 8h1v1h-1zM28 8h1v1h-1zM31 2h3v1h-3zM30 3h1v1h-1zM34 3h1v1h-1zM30 4h1v1h-1zM34 4h1v1h-1zM30 5h5v1h-5zM30 6h1v1h-1zM34 6h1v1h-1zM30 7h1v1h-1zM34 7h1v1h-1zM30 8h1v1h-1zM34 8h1v1h-1zM36 2h5v1h-5zM38 3h1v1h-1zM38 4h1v1h-1zM38 5h1v1h-1zM38 6h1v1h-1zM38 7h1v1h-1zM38 8h1v1h-1zM42 2h3v1h-3zM43 3h1v1h-1zM43 4h1v1h-1zM43 5h1v1h-1zM43 6h1v1h-1zM43 7h1v1h-1zM42 8h3v1h-3zM47 2h3v1h-3zM46 3h1v1h-1zM50 3h1v1h-1zM46 4h1v1h-1zM46 5h1v1h-1zM46 6h1v1h-1zM46 7h1v1h-1zM50 7h1v1h-1zM47 8h3v1h-3z"/><path class="wm-plate" d="M55 0h19v1h1v9h-1v1h-19v-1h-1v-9h1z"/><path class="wm-hub" d="M56 2h1v1h-1zM60 2h1v1h-1zM56 3h1v1h-1zM60 3h1v1h-1zM56 4h1v1h-1zM60 4h1v1h-1zM56 5h5v1h-5zM56 6h1v1h-1zM60 6h1v1h-1zM56 7h1v1h-1zM60 7h1v1h-1zM56 8h1v1h-1zM60 8h1v1h-1zM62 2h1v1h-1zM66 2h1v1h-1zM62 3h1v1h-1zM66 3h1v1h-1zM62 4h1v1h-1zM66 4h1v1h-1zM62 5h1v1h-1zM66 5h1v1h-1zM62 6h1v1h-1zM66 6h1v1h-1zM62 7h1v1h-1zM66 7h1v1h-1zM63 8h3v1h-3zM68 2h4v1h-4zM68 3h1v1h-1zM72 3h1v1h-1zM68 4h1v1h-1zM72 4h1v1h-1zM68 5h4v1h-4zM68 6h1v1h-1zM72 6h1v1h-1zM68 7h1v1h-1zM72 7h1v1h-1zM68 8h4v1h-4z"/></svg><span class="visually-hidden">Chromatic Hub</span></a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          <li><a href="index.html">Library</a></li>
+          <li><a href="upload.html">Upload</a></li>
+          <li><a href="about.html" aria-current="page">About</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap">
+      <article class="prose">
+        <h1>About Chromatic Hub</h1>
+        <p class="lede">Chromatic Hub is a small community library of original Game Boy Color homebrew made for the ModRetro Chromatic. Most of these games were built with OpenAI Codex and the ModRetro Chromatic plugin.</p>
+        <p>Every game here can be played in your browser, downloaded as a <code>.gbc</code> ROM, or sent to your Chromatic with a ready-made Codex prompt. There are no accounts, no tracking and no ads.</p>
+
+        <h2 id="install">How to install a game on your Chromatic</h2>
+        <p>You will need:</p>
+        <ul>
+          <li>A Chromatic with <strong>Developer Mode</strong> turned on. You switch it on in ModRetro’s updater app with the activation code that ships with the Codex Edition.</li>
+          <li>The <strong>Codex desktop app</strong> with the <strong>ModRetro Chromatic plugin</strong> installed.</li>
+          <li>A <strong>writable cartridge</strong> and a <strong>USB data cable</strong> (some cables only charge).</li>
+        </ul>
+        <ol class="steps">
+          <li>Turn on Developer Mode on your Chromatic using ModRetro’s updater app and your Codex Edition activation code.</li>
+          <li>Connect the Chromatic, with the writable cartridge inserted, to your computer using the USB data cable.</li>
+          <li>Open a game in the <a href="index.html">library</a> and press <strong>Install on Chromatic</strong>. The install prompt is copied to your clipboard.</li>
+          <li>Paste the prompt into the Codex desktop app and send it. Codex downloads the ROM, checks its SHA-256 against the one on the game page, inspects it, then flashes it to the cartridge.</li>
+          <li>Unplug, power on and play.</li>
+        </ol>
+        <p class="warning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 2 21h20L12 3z"/><path d="M12 10v5"/><path d="M12 18h.01"/></svg><span><strong>Installing erases the cartridge.</strong> The game on it is replaced, and the saves on it may be lost too. Back up anything you want to keep first.</span></p>
+
+        <h2 id="try">Try on device</h2>
+        <p>The <strong>Try on device</strong> prompt asks Codex to stream a two-minute live demo of the game to your connected Chromatic, so you can feel the controls, picture and sound on real hardware. Nothing is written to the cartridge.</p>
+
+        <h2 id="controls">Playing in the browser</h2>
+        <p>Click the game screen first so it receives your key presses. On phones and tablets, on-screen buttons appear instead.</p>
+        <table class="keys">
+          <caption class="visually-hidden">Keyboard controls</caption>
+          <thead><tr><th scope="col">Chromatic</th><th scope="col">Keyboard</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">D-pad</th><td><kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd></td></tr>
+            <tr><th scope="row">A</th><td><kbd>X</kbd></td></tr>
+            <tr><th scope="row">B</th><td><kbd>Z</kbd></td></tr>
+            <tr><th scope="row">Start</th><td><kbd>Enter</kbd></td></tr>
+            <tr><th scope="row">Select</th><td><kbd>Shift</kbd> or <kbd>Tab</kbd></td></tr>
+          </tbody>
+        </table>
+        <p>Battery saves are kept in your browser.</p>
+
+        <h2 id="rules">What’s allowed</h2>
+        <p>Chromatic Hub is for original Game Boy Color homebrew, shared by the people who made it.</p>
+        <ul>
+          <li><strong>Your own game.</strong> You made it, or you have the right to share it.</li>
+          <li><strong>Nothing that belongs to someone else.</strong> No commercial games, no ROM dumps, and no characters, music or art from other people’s games, films or shows.</li>
+          <li><strong>Nothing hateful or explicit.</strong> No hate, no harassment, no sexual content, in the game or on its label.</li>
+        </ul>
+        <p>A person reviews every submission before it joins the library. Some wording is refused automatically when you send it.</p>
+
+        <h2 id="report">Reporting a game</h2>
+        <p>If a game doesn’t work, isn’t the uploader’s own work, or shouldn’t be here, press <strong>Report a problem with this game</strong> at the bottom of its page. You can leave an email if you’d like to hear back; it is never published. We read every report.</p>
+        <p>If a game here is your work and you want it taken down, email <a data-contact data-contact-text data-subject="Takedown request">us</a> with a link to the game page. We act quickly.</p>
+
+        <h2 id="share">Share your game</h2>
+        <p>Made an original game for the Chromatic? <a href="upload.html">Upload it here</a>. You drop in the <code>.gbc</code> file, capture a cover from the running game and add a few details. A person reviews every submission, usually within a few days, before it joins the library.</p>
+        <p>Questions about a submission? Email <a data-contact data-contact-text data-subject="About my submission">us</a>.</p>
+
+        <h2 id="credits">Credits</h2>
+        <ul>
+          <li>Browser play uses <strong>binjgb</strong> by Ben Smith, under the MIT license.</li>
+          <li>The sample games are by Nirmal Utwani, under the MIT license (<a href="games/SAMPLES-LICENSE.txt">license text</a>).</li>
+        </ul>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div>
+        <p>Chromatic Hub is a fan project. It is not affiliated with or endorsed by ModRetro, OpenAI or Nintendo.</p>
+        <p><a href="about.html">About and how to install</a></p>
+      </div>
+      <fieldset class="shell-picker" data-shell-picker></fieldset>
+    </div>
+  </footer>
+</body>
+</html>

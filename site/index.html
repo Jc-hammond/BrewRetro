@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Chromatic Hub — homebrew games for the ModRetro Chromatic</title>
+  <meta name="description" content="A community library of original Game Boy Color homebrew games for the ModRetro Chromatic. Play in your browser, download the ROM, or install it with Codex.">
+  <script>try{var s=localStorage.getItem("chromatic-hub:shell");if(/^(inferno|leaf|bubblegum|volt|midnight)$/.test(s))document.documentElement.dataset.shell=s}catch(e){}</script>
+  <link rel="stylesheet" href="assets/css/site.css">
+  <noscript><style>#grid, #controls, #results-bar { display: none; }</style></noscript>
+  <link rel="icon" href="assets/img/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="games.json" as="fetch" crossorigin>
+  <link rel="modulepreload" href="assets/js/cart.js">
+  <link rel="modulepreload" href="assets/js/catalog.js">
+  <link rel="modulepreload" href="assets/js/contract.js">
+  <link rel="modulepreload" href="assets/js/devhooks.js">
+  <link rel="modulepreload" href="assets/js/dom.js">
+  <link rel="modulepreload" href="assets/js/format.js">
+  <link rel="modulepreload" href="assets/js/shell.js">
+  <link rel="modulepreload" href="assets/js/site.js">
+  <link rel="modulepreload" href="assets/js/stats.js">
+  <link rel="modulepreload" href="assets/js/storage.js">
+  <script type="module" src="assets/js/library.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to the games</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="index.html"><svg class="wordmark" viewBox="0 0 75 11" width="150" height="22" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path class="wm-ink" d="M1 2h3v1h-3zM0 3h1v1h-1zM4 3h1v1h-1zM0 4h1v1h-1zM0 5h1v1h-1zM0 6h1v1h-1zM0 7h1v1h-1zM4 7h1v1h-1zM1 8h3v1h-3zM6 2h1v1h-1zM10 2h1v1h-1zM6 3h1v1h-1zM10 3h1v1h-1zM6 4h1v1h-1zM10 4h1v1h-1zM6 5h5v1h-5zM6 6h1v1h-1zM10 6h1v1h-1zM6 7h1v1h-1zM10 7h1v1h-1zM6 8h1v1h-1zM10 8h1v1h-1zM12 2h4v1h-4zM12 3h1v1h-1zM16 3h1v1h-1zM12 4h1v1h-1zM16 4h1v1h-1zM12 5h4v1h-4zM12 6h1v1h-1zM14 6h1v1h-1zM12 7h1v1h-1zM15 7h1v1h-1zM12 8h1v1h-1zM16 8h1v1h-1zM19 2h3v1h-3zM18 3h1v1h-1zM22 3h1v1h-1zM18 4h1v1h-1zM22 4h1v1h-1zM18 5h1v1h-1zM22 5h1v1h-1zM18 6h1v1h-1zM22 6h1v1h-1zM18 7h1v1h-1zM22 7h1v1h-1zM19 8h3v1h-3zM24 2h1v1h-1zM28 2h1v1h-1zM24 3h2v1h-2zM27 3h2v1h-2zM24 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1zM24 5h1v1h-1zM26 5h1v1h-1zM28 5h1v1h-1zM24 6h1v1h-1zM28 6h1v1h-1zM24 7h1v1h-1zM28 7h1v1h-1zM24 8h1v1h-1zM28 8h1v1h-1zM31 2h3v1h-3zM30 3h1v1h-1zM34 3h1v1h-1zM30 4h1v1h-1zM34 4h1v1h-1zM30 5h5v1h-5zM30 6h1v1h-1zM34 6h1v1h-1zM30 7h1v1h-1zM34 7h1v1h-1zM30 8h1v1h-1zM34 8h1v1h-1zM36 2h5v1h-5zM38 3h1v1h-1zM38 4h1v1h-1zM38 5h1v1h-1zM38 6h1v1h-1zM38 7h1v1h-1zM38 8h1v1h-1zM42 2h3v1h-3zM43 3h1v1h-1zM43 4h1v1h-1zM43 5h1v1h-1zM43 6h1v1h-1zM43 7h1v1h-1zM42 8h3v1h-3zM47 2h3v1h-3zM46 3h1v1h-1zM50 3h1v1h-1zM46 4h1v1h-1zM46 5h1v1h-1zM46 6h1v1h-1zM46 7h1v1h-1zM50 7h1v1h-1zM47 8h3v1h-3z"/><path class="wm-plate" d="M55 0h19v1h1v9h-1v1h-19v-1h-1v-9h1z"/><path class="wm-hub" d="M56 2h1v1h-1zM60 2h1v1h-1zM56 3h1v1h-1zM60 3h1v1h-1zM56 4h1v1h-1zM60 4h1v1h-1zM56 5h5v1h-5zM56 6h1v1h-1zM60 6h1v1h-1zM56 7h1v1h-1zM60 7h1v1h-1zM56 8h1v1h-1zM60 8h1v1h-1zM62 2h1v1h-1zM66 2h1v1h-1zM62 3h1v1h-1zM66 3h1v1h-1zM62 4h1v1h-1zM66 4h1v1h-1zM62 5h1v1h-1zM66 5h1v1h-1zM62 6h1v1h-1zM66 6h1v1h-1zM62 7h1v1h-1zM66 7h1v1h-1zM63 8h3v1h-3zM68 2h4v1h-4zM68 3h1v1h-1zM72 3h1v1h-1zM68 4h1v1h-1zM72 4h1v1h-1zM68 5h4v1h-4zM68 6h1v1h-1zM72 6h1v1h-1zM68 7h1v1h-1zM72 7h1v1h-1zM68 8h4v1h-4z"/></svg><span class="visually-hidden">Chromatic Hub</span></a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          <li><a href="index.html" aria-current="page">Library</a></li>
+          <li><a href="upload.html">Upload</a></li>
+          <li><a href="about.html">About</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap">
+      <section class="intro" aria-labelledby="pitch">
+        <h1 id="pitch">Homebrew games for the ModRetro Chromatic.</h1>
+        <p>Original Game Boy Color games made by the community. Play them here, download the ROM, or send one to your Chromatic with Codex.</p>
+      </section>
+
+      <div class="controls" id="controls">
+        <div class="search-row">
+          <form class="search" id="search-form" role="search">
+            <label class="visually-hidden" for="search">Search games</label>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" id="search" name="q" placeholder="Search titles, creators, tags" autocomplete="off" spellcheck="false" maxlength="100">
+          </form>
+          <div class="sort">
+            <label for="sort">Sort</label>
+            <select id="sort" name="sort">
+              <option value="new">Newest</option>
+              <option value="plays">Most played</option>
+              <option value="trending">Trending</option>
+              <option value="likes">Most liked</option>
+              <option value="az">A–Z</option>
+            </select>
+          </div>
+        </div>
+        <nav aria-label="Filter by tag">
+          <ul class="chips chips-scroll" id="chips"></ul>
+        </nav>
+      </div>
+
+      <div class="results-bar" id="results-bar">
+        <p id="result-count" role="status" aria-live="polite">Loading the library…</p>
+        <div class="bar-actions">
+          <button type="button" class="btn btn-small" id="apply-order" hidden>Update order</button>
+          <button type="button" class="btn btn-small" id="clear-filters" hidden>Clear filters</button>
+        </div>
+      </div>
+
+      <h2 class="visually-hidden">Games</h2>
+      <ul class="grid" id="grid" aria-busy="true">
+        <li aria-hidden="true"><div class="cart is-blank"><div class="cart-shell"><div class="cart-label"><div class="cart-art"></div><p class="cart-title">&nbsp;</p><div class="cart-foot"><p class="cart-by">&nbsp;</p></div></div></div><div class="cart-meta"></div></div></li>
+        <li aria-hidden="true"><div class="cart is-blank"><div class="cart-shell"><div class="cart-label"><div class="cart-art"></div><p class="cart-title">&nbsp;</p><div class="cart-foot"><p class="cart-by">&nbsp;</p></div></div></div><div class="cart-meta"></div></div></li>
+        <li aria-hidden="true"><div class="cart is-blank"><div class="cart-shell"><div class="cart-label"><div class="cart-art"></div><p class="cart-title">&nbsp;</p><div class="cart-foot"><p class="cart-by">&nbsp;</p></div></div></div><div class="cart-meta"></div></div></li>
+        <li aria-hidden="true"><div class="cart is-blank"><div class="cart-shell"><div class="cart-label"><div class="cart-art"></div><p class="cart-title">&nbsp;</p><div class="cart-foot"><p class="cart-by">&nbsp;</p></div></div></div><div class="cart-meta"></div></div></li>
+        <li aria-hidden="true"><div class="cart is-blank"><div class="cart-shell"><div class="cart-label"><div class="cart-art"></div><p class="cart-title">&nbsp;</p><div class="cart-foot"><p class="cart-by">&nbsp;</p></div></div></div><div class="cart-meta"></div></div></li>
+        <li aria-hidden="true"><div class="cart is-blank"><div class="cart-shell"><div class="cart-label"><div class="cart-art"></div><p class="cart-title">&nbsp;</p><div class="cart-foot"><p class="cart-by">&nbsp;</p></div></div></div><div class="cart-meta"></div></div></li>
+        <li aria-hidden="true"><div class="cart is-blank"><div class="cart-shell"><div class="cart-label"><div class="cart-art"></div><p class="cart-title">&nbsp;</p><div class="cart-foot"><p class="cart-by">&nbsp;</p></div></div></div><div class="cart-meta"></div></div></li>
+        <li aria-hidden="true"><div class="cart is-blank"><div class="cart-shell"><div class="cart-label"><div class="cart-art"></div><p class="cart-title">&nbsp;</p><div class="cart-foot"><p class="cart-by">&nbsp;</p></div></div></div><div class="cart-meta"></div></div></li>
+      </ul>
+      <div class="state" id="state" hidden></div>
+
+      <noscript>
+        <div class="state">
+          <p class="state-lcd">No script</p>
+          <h2>JavaScript is off</h2>
+          <p>The library is built in your browser from <a href="games.json">games.json</a>. Turn on JavaScript to browse and play.</p>
+        </div>
+      </noscript>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div>
+        <p>Chromatic Hub is a fan project. It is not affiliated with or endorsed by ModRetro, OpenAI or Nintendo.</p>
+        <p><a href="about.html">About and how to install</a></p>
+      </div>
+      <fieldset class="shell-picker" data-shell-picker></fieldset>
+    </div>
+  </footer>
+</body>
+</html>

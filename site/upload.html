@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Upload a game — Chromatic Hub</title>
+  <meta name="description" content="Share your original Game Boy Color homebrew game on Chromatic Hub. Every submission is reviewed by a person before it appears.">
+  <script>try{var s=localStorage.getItem("chromatic-hub:shell");if(/^(inferno|leaf|bubblegum|volt|midnight)$/.test(s))document.documentElement.dataset.shell=s}catch(e){}</script>
+  <link rel="stylesheet" href="assets/css/site.css">
+  <link rel="icon" href="assets/img/icon.svg" type="image/svg+xml">
+  <link rel="modulepreload" href="assets/js/clipboard.js">
+  <link rel="modulepreload" href="assets/js/contract.js">
+  <link rel="modulepreload" href="assets/js/devhooks.js">
+  <link rel="modulepreload" href="assets/js/dom.js">
+  <link rel="modulepreload" href="assets/js/format.js">
+  <link rel="modulepreload" href="assets/js/romcheck.js">
+  <link rel="modulepreload" href="assets/js/shell.js">
+  <link rel="modulepreload" href="assets/js/site.js">
+  <link rel="modulepreload" href="assets/js/storage.js">
+  <link rel="modulepreload" href="assets/js/upload-cart.js">
+  <link rel="modulepreload" href="assets/js/upload-cover.js">
+  <link rel="modulepreload" href="assets/js/upload-details.js">
+  <link rel="modulepreload" href="assets/js/upload-review.js">
+  <link rel="modulepreload" href="assets/js/upload-rom.js">
+  <link rel="modulepreload" href="assets/js/upload-steps.js">
+  <link rel="modulepreload" href="assets/js/upload-submit.js">
+  <script type="module" src="assets/js/upload.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to the upload</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="index.html"><svg class="wordmark" viewBox="0 0 75 11" width="150" height="22" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path class="wm-ink" d="M1 2h3v1h-3zM0 3h1v1h-1zM4 3h1v1h-1zM0 4h1v1h-1zM0 5h1v1h-1zM0 6h1v1h-1zM0 7h1v1h-1zM4 7h1v1h-1zM1 8h3v1h-3zM6 2h1v1h-1zM10 2h1v1h-1zM6 3h1v1h-1zM10 3h1v1h-1zM6 4h1v1h-1zM10 4h1v1h-1zM6 5h5v1h-5zM6 6h1v1h-1zM10 6h1v1h-1zM6 7h1v1h-1zM10 7h1v1h-1zM6 8h1v1h-1zM10 8h1v1h-1zM12 2h4v1h-4zM12 3h1v1h-1zM16 3h1v1h-1zM12 4h1v1h-1zM16 4h1v1h-1zM12 5h4v1h-4zM12 6h1v1h-1zM14 6h1v1h-1zM12 7h1v1h-1zM15 7h1v1h-1zM12 8h1v1h-1zM16 8h1v1h-1zM19 2h3v1h-3zM18 3h1v1h-1zM22 3h1v1h-1zM18 4h1v1h-1zM22 4h1v1h-1zM18 5h1v1h-1zM22 5h1v1h-1zM18 6h1v1h-1zM22 6h1v1h-1zM18 7h1v1h-1zM22 7h1v1h-1zM19 8h3v1h-3zM24 2h1v1h-1zM28 2h1v1h-1zM24 3h2v1h-2zM27 3h2v1h-2zM24 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1zM24 5h1v1h-1zM26 5h1v1h-1zM28 5h1v1h-1zM24 6h1v1h-1zM28 6h1v1h-1zM24 7h1v1h-1zM28 7h1v1h-1zM24 8h1v1h-1zM28 8h1v1h-1zM31 2h3v1h-3zM30 3h1v1h-1zM34 3h1v1h-1zM30 4h1v1h-1zM34 4h1v1h-1zM30 5h5v1h-5zM30 6h1v1h-1zM34 6h1v1h-1zM30 7h1v1h-1zM34 7h1v1h-1zM30 8h1v1h-1zM34 8h1v1h-1zM36 2h5v1h-5zM38 3h1v1h-1zM38 4h1v1h-1zM38 5h1v1h-1zM38 6h1v1h-1zM38 7h1v1h-1zM38 8h1v1h-1zM42 2h3v1h-3zM43 3h1v1h-1zM43 4h1v1h-1zM43 5h1v1h-1zM43 6h1v1h-1zM43 7h1v1h-1zM42 8h3v1h-3zM47 2h3v1h-3zM46 3h1v1h-1zM50 3h1v1h-1zM46 4h1v1h-1zM46 5h1v1h-1zM46 6h1v1h-1zM46 7h1v1h-1zM50 7h1v1h-1zM47 8h3v1h-3z"/><path class="wm-plate" d="M55 0h19v1h1v9h-1v1h-19v-1h-1v-9h1z"/><path class="wm-hub" d="M56 2h1v1h-1zM60 2h1v1h-1zM56 3h1v1h-1zM60 3h1v1h-1zM56 4h1v1h-1zM60 4h1v1h-1zM56 5h5v1h-5zM56 6h1v1h-1zM60 6h1v1h-1zM56 7h1v1h-1zM60 7h1v1h-1zM56 8h1v1h-1zM60 8h1v1h-1zM62 2h1v1h-1zM66 2h1v1h-1zM62 3h1v1h-1zM66 3h1v1h-1zM62 4h1v1h-1zM66 4h1v1h-1zM62 5h1v1h-1zM66 5h1v1h-1zM62 6h1v1h-1zM66 6h1v1h-1zM62 7h1v1h-1zM66 7h1v1h-1zM63 8h3v1h-3zM68 2h4v1h-4zM68 3h1v1h-1zM72 3h1v1h-1zM68 4h1v1h-1zM72 4h1v1h-1zM68 5h4v1h-4zM68 6h1v1h-1zM72 6h1v1h-1zM68 7h1v1h-1zM72 7h1v1h-1zM68 8h4v1h-4z"/></svg><span class="visually-hidden">Chromatic Hub</span></a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          <li><a href="index.html">Library</a></li>
+          <li><a href="upload.html" aria-current="page">Upload</a></li>
+          <li><a href="about.html">About</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap upload">
+      <div class="upload-head">
+        <h1>Make a cartridge</h1>
+        <div class="upload-intro">
+          <p class="lede">Insert your Game Boy Color game, print its label, send it in. A person checks every cart before it goes on the shelf.</p>
+          <details class="fine-print">
+            <summary>What you can send</summary>
+            <ul>
+              <li>Your own original Game Boy Color homebrew, as a <code>.gbc</code> file of 2 MB or less. No commercial games or copies of them.</li>
+              <li>A person reviews every submission, usually within a few days. It appears in the library once approved.</li>
+              <li>Once approved, the ROM, the cover and the details you enter are public. Your email stays private.</li>
+            </ul>
+          </details>
+        </div>
+      </div>
+
+      <noscript>
+        <div class="state">
+          <p class="state-lcd">No script</p>
+          <h2>JavaScript is off</h2>
+          <p>The upload page checks your game in your browser. Turn on JavaScript to send a game.</p>
+        </div>
+      </noscript>
+
+      <div class="bench" id="bench" data-step="1" hidden>
+        <nav class="leds" id="leds" aria-label="Upload steps">
+          <ol>
+            <li><button type="button" class="led-step" data-step="1"><span class="led" aria-hidden="true"></span><span class="led-num" aria-hidden="true">1</span>Insert<span class="visually-hidden led-state"></span></button></li>
+            <li><button type="button" class="led-step" data-step="2"><span class="led" aria-hidden="true"></span><span class="led-num" aria-hidden="true">2</span>Play<span class="visually-hidden led-state"></span></button></li>
+            <li><button type="button" class="led-step" data-step="3"><span class="led" aria-hidden="true"></span><span class="led-num" aria-hidden="true">3</span>Label<span class="visually-hidden led-state"></span></button></li>
+            <li><button type="button" class="led-step" data-step="4"><span class="led" aria-hidden="true"></span><span class="led-num" aria-hidden="true">4</span>Send<span class="visually-hidden led-state"></span></button></li>
+          </ol>
+        </nav>
+
+        <div class="bench-grid">
+          <!-- The live preview. Everything on it is also in the steps (and the review list in
+               step 4), so it is hidden from assistive tech rather than read twice. -->
+          <div class="dock" aria-hidden="true">
+            <p class="label dock-title">Live preview</p>
+            <div class="cart cart-preview" id="cart" data-state="empty">
+              <div class="cart-shell">
+                <div class="cart-label">
+                  <div class="cart-art">
+                    <img class="cover" id="cart-cover" alt="" width="160" height="144" hidden>
+                    <span class="cart-screen" id="cart-screen">Insert game</span>
+                  </div>
+                  <p class="cart-title" id="cart-title">Your game</p>
+                  <div class="cart-foot">
+                    <p class="cart-by" id="cart-by">by you</p>
+                    <span class="cart-flag" id="cart-flag" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>Verified</span>
+                  </div>
+                </div>
+              </div>
+              <div class="cart-meta"><span class="cart-tags" id="cart-tags"></span></div>
+              <p class="stamp" id="cart-stamp" hidden>In review</p>
+            </div>
+            <p class="dock-note">How it will look in the library</p>
+          </div>
+
+          <div class="stage">
+            <section class="step" id="step-1" aria-labelledby="step-1-title">
+              <h2 class="step-title" id="step-1-title" tabindex="-1">Insert your game</h2>
+              <div class="slot" id="dropzone">
+                <span class="slot-mouth" aria-hidden="true"></span>
+                <p class="slot-text"><span class="slot-idle">Drop your <code>.gbc</code> file here</span><span class="slot-over">Let go to insert it</span></p>
+                <button type="button" class="btn btn-primary" id="rom-button">Choose a file</button>
+                <input type="file" id="rom-input" accept=".gbc" class="visually-hidden" tabindex="-1" aria-hidden="true">
+                <p class="slot-hint">Your own original Game Boy Color homebrew, up to 2 MB. It is checked right here in your browser.</p>
+              </div>
+              <div id="rom-result" aria-live="polite"></div>
+              <div class="step-nav" id="rom-next" hidden>
+                <button type="button" class="btn btn-primary" data-go="2">Next: play it</button>
+              </div>
+            </section>
+
+            <section class="step" id="step-2" aria-labelledby="step-2-title" hidden>
+              <h2 class="step-title" id="step-2-title" tabindex="-1">Play it, print the label</h2>
+              <p class="step-lede">Play your game. When the screen looks good, press Print: that frame becomes the label. Print as often as you like.</p>
+              <div class="capture">
+                <div class="capture-device" id="capture-device">
+                  <iframe id="player" title="Your game, running in the Chromatic Hub player" allow="fullscreen; gamepad; autoplay"></iframe>
+                </div>
+                <div class="capture-side">
+                  <button type="button" class="btn btn-primary btn-big print-button" id="capture-button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>
+                    <span id="capture-label">Print this screen</span>
+                  </button>
+                  <div class="proof" id="proof" hidden>
+                    <img class="cover" id="proof-image" alt="The screen you printed" width="160" height="144">
+                    <p><strong>Printed.</strong> Not quite right? Play on and print again.</p>
+                  </div>
+                  <p class="field-status" id="cover-status" aria-live="polite"></p>
+                  <p class="rom-chip" id="rom-chip"></p>
+                  <p class="player-help">Click the game to give it your keys: arrows move, <kbd>X</kbd> is A, <kbd>Z</kbd> is B, <kbd>Enter</kbd> is Start. <kbd>Esc</kbd> pauses, so you can tab away.</p>
+                  <div class="step-nav">
+                    <button type="button" class="btn" data-go="1">Back</button>
+                    <button type="button" class="btn btn-primary" id="cover-next">Next: write the label</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <form id="details-form" novalidate>
+              <section class="step" id="step-3" aria-labelledby="step-3-title" hidden>
+                <h2 class="step-title" id="step-3-title" tabindex="-1">Write the label</h2>
+                <p class="step-lede">What you type shows up on the cart.</p>
+
+                <div class="field" data-field="title">
+                  <label for="title">Title</label>
+                  <p class="hint" id="title-hint">Taken from your ROM. Make it read the way it should in the library.</p>
+                  <input type="text" id="title" name="title" maxlength="60" autocomplete="off" required>
+                  <p class="counter" id="title-count"></p>
+                  <p class="field-error" id="title-error"></p>
+                </div>
+
+                <div class="field" data-field="description">
+                  <label for="description">Description</label>
+                  <p class="hint" id="description-hint">One or two sentences: what is the game and how do you play it?</p>
+                  <textarea id="description" name="description" maxlength="280" rows="3" required></textarea>
+                  <p class="counter" id="description-count"></p>
+                  <p class="field-error" id="description-error"></p>
+                </div>
+
+                <div class="field" data-field="creatorName">
+                  <label for="creatorName">Your name</label>
+                  <p class="hint" id="creatorName-hint">Shown as the creator. A nickname is fine.</p>
+                  <input type="text" id="creatorName" name="creatorName" maxlength="40" autocomplete="nickname" required>
+                  <p class="counter" id="creatorName-count"></p>
+                  <p class="field-error" id="creatorName-error"></p>
+                </div>
+
+                <fieldset class="field" data-field="tags" id="tags-fieldset" aria-describedby="tags-hint tags-error">
+                  <legend>Tags</legend>
+                  <p class="hint tags-hint" id="tags-hint">Pick up to three. <span class="pips" id="tags-pips" aria-hidden="true"><i></i><i></i><i></i></span><span class="visually-hidden" id="tags-count" aria-live="polite"></span></p>
+                  <ul class="chips chips-wrap" id="tags"></ul>
+                  <p class="field-error" id="tags-error"></p>
+                </fieldset>
+
+                <details class="more-details" id="more">
+                  <summary>More details <span class="optional">(optional)</span></summary>
+                  <div class="more-body">
+                    <div class="field" data-field="creatorUrl">
+                      <label for="creatorUrl">Your website</label>
+                      <p class="hint" id="creatorUrl-hint">Your name links here. Starts with https://.</p>
+                      <input type="url" id="creatorUrl" name="creatorUrl" maxlength="200" autocomplete="url" inputmode="url" spellcheck="false" placeholder="https://">
+                      <p class="field-error" id="creatorUrl-error"></p>
+                    </div>
+
+                    <div class="field" data-field="sourceUrl">
+                      <label for="sourceUrl">Source code</label>
+                      <p class="hint" id="sourceUrl-hint">A link to the project, for example on GitHub. Starts with https://.</p>
+                      <input type="url" id="sourceUrl" name="sourceUrl" maxlength="200" inputmode="url" spellcheck="false" placeholder="https://">
+                      <p class="field-error" id="sourceUrl-error"></p>
+                    </div>
+
+                    <div class="field" data-field="license">
+                      <label for="license">License</label>
+                      <p class="hint" id="license-hint">For example MIT or CC BY 4.0. Leave empty if you are not sure.</p>
+                      <input type="text" id="license" name="license" maxlength="40" autocomplete="off">
+                      <p class="counter" id="license-count"></p>
+                      <p class="field-error" id="license-error"></p>
+                    </div>
+
+                    <div class="field" data-field="concept">
+                      <label for="concept">Concept</label>
+                      <p class="hint" id="concept-hint">The idea behind the game, in a few sentences. Used by the Remix prompt so others can make their own take on it.</p>
+                      <textarea id="concept" name="concept" maxlength="600" rows="4"></textarea>
+                      <p class="counter" id="concept-count"></p>
+                      <p class="field-error" id="concept-error"></p>
+                    </div>
+
+                    <div class="field field-check" data-field="verifiedOnChromatic">
+                      <input type="checkbox" id="verifiedOnChromatic" name="verifiedOnChromatic">
+                      <label for="verifiedOnChromatic">I have played this game on a real Chromatic.</label>
+                      <p class="field-error" id="verifiedOnChromatic-error"></p>
+                    </div>
+                  </div>
+                </details>
+
+                <div class="step-nav">
+                  <button type="button" class="btn" data-go="2">Back</button>
+                  <button type="submit" class="btn btn-primary">Next: send it</button>
+                </div>
+              </section>
+
+              <section class="step" id="step-4" aria-labelledby="step-4-title" hidden>
+                <h2 class="step-title" id="step-4-title" tabindex="-1">Send it in</h2>
+                <p class="step-lede">Check the cart, then tell us how to reach you.</p>
+
+                <dl class="review" id="review"></dl>
+
+                <div class="field" data-field="contactEmail">
+                  <label for="contactEmail">Your email</label>
+                  <p class="hint" id="contactEmail-hint">Only used to contact you about this submission. Never published.</p>
+                  <input type="email" id="contactEmail" name="contactEmail" maxlength="120" autocomplete="email" spellcheck="false" required>
+                  <p class="field-error" id="contactEmail-error"></p>
+                </div>
+
+                <div class="field field-check" data-field="confirmOriginal">
+                  <input type="checkbox" id="confirmOriginal" name="confirmOriginal" required>
+                  <label for="confirmOriginal">I made this game, or have the right to share it. It is original homebrew, not a commercial game or a copy of one.</label>
+                  <p class="field-error" id="confirmOriginal-error"></p>
+                </div>
+
+                <div class="hp" aria-hidden="true">
+                  <label for="website">Leave this field empty</label>
+                  <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+                </div>
+
+                <p class="fine">A person reviews every game, usually within a few days. Once it is approved, the ROM, the cover and the details are public. Your email stays private.</p>
+
+                <div class="submit-error" id="submit-error" role="alert" tabindex="-1" hidden></div>
+                <div class="step-nav send-nav">
+                  <button type="button" class="btn" data-go="3">Back</button>
+                  <button type="submit" class="btn btn-primary btn-big submit-button" id="submit-button" aria-describedby="missing">Send for review</button>
+                </div>
+                <p class="missing" id="missing"></p>
+                <p class="field-status" id="submit-status" aria-live="polite"></p>
+              </section>
+            </form>
+
+            <section class="success" id="success" aria-labelledby="success-title" tabindex="-1" hidden>
+              <h2 class="step-title" id="success-title">Your cart is in the queue</h2>
+              <p>A person will play it and add it to the library if it fits, usually within a few days. If there are questions, we will email you.</p>
+              <div class="ticket">
+                <p class="label ticket-head"><span>Claim ticket</span><span id="ticket-date"></span></p>
+                <p class="ticket-title" id="ticket-title"></p>
+                <p class="ticket-id"><span class="label">No.</span> <code id="success-id"></code></p>
+                <p class="ticket-note">Keep this number if you want to ask about your submission.</p>
+                <button type="button" class="btn btn-small" id="copy-id">Copy number</button>
+              </div>
+              <div class="actions">
+                <button type="button" class="btn btn-primary" id="again-button">Upload another</button>
+                <a class="btn" href="index.html">Back to the library</a>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+      <p class="visually-hidden" id="announcer" aria-live="polite"></p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div>
+        <p>Chromatic Hub is a fan project. It is not affiliated with or endorsed by ModRetro, OpenAI or Nintendo.</p>
+        <p><a href="about.html">About and how to install</a></p>
+      </div>
+      <fieldset class="shell-picker" data-shell-picker></fieldset>
+    </div>
+  </footer>
+</body>
+</html>

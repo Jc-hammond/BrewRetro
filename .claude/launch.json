@@ -1,0 +1,25 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "chromatic-hub",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "tools/serve.py",
+        "--port",
+        "8000"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "hub-upload-8140",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "tools/serve.py",
+        "--port",
+        "8140"
+      ],
+      "port": 8140
+    }
+  ]
+}

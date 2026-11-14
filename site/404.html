@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Page not found — Chromatic Hub</title>
+  <meta name="robots" content="noindex">
+  <script>try{var s=localStorage.getItem("chromatic-hub:shell");if(/^(inferno|leaf|bubblegum|volt|midnight)$/.test(s))document.documentElement.dataset.shell=s}catch(e){}</script>
+  <!-- Self-contained styles: this page may be served at any depth, where relative asset paths can miss.
+       Same tokens as assets/css/site.css, cut down to what this page uses. -->
+  <style>
+    :root { --bg:#ebe9e3; --surface:#f8f7f3; --sunk:#dfdcd5; --ink:#17171c; --muted:#56565f; --line-strong:#a9a59b; --cart:#d3d0c8; --lcd:#1d211f; --lcd-ink:#c9e3c3;
+      --accent:#2172d5; --accent-edge:#164c8e; --on-accent:#fff; --accent-ink:#1b66bd; }
+    :root[data-shell="inferno"] { --accent:#d73a20; --accent-edge:#902715; --on-accent:#fff; --accent-ink:#bf341a; }
+    :root[data-shell="leaf"] { --accent:#368248; --accent-edge:#1e4828; --on-accent:#fff; --accent-ink:#307240; }
+    :root[data-shell="bubblegum"] { --accent:#e30f6c; --accent-edge:#960a48; --on-accent:#fff; --accent-ink:#ca0f62; }
+    :root[data-shell="volt"] { --accent:#f2c230; --accent-edge:#a37c08; --on-accent:#141418; --accent-ink:#7f600d; }
+    :root[data-shell="midnight"] { --accent:#2b2b33; --accent-edge:#060607; --on-accent:#fff; --accent-ink:#2b2b33; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#121215; --surface:#1c1c21; --sunk:#0c0c0e; --ink:#ededf0; --muted:#a3a3ad; --line-strong:#4a4a55; --cart:#2c2c33; --lcd:#0b0d0c; --lcd-ink:#b7d8b0;
+        --accent-edge:#13437d; --accent-ink:#3b88e3; }
+      :root[data-shell="inferno"] { --accent-edge:#7e2213; --accent-ink:#e5593f; }
+      :root[data-shell="leaf"] { --accent-edge:#183a20; --accent-ink:#3fa65a; }
+      :root[data-shell="bubblegum"] { --accent-edge:#83093e; --accent-ink:#f06ba8; }
+      :root[data-shell="volt"] { --accent-edge:#b1880b; --accent-ink:#f2c230; }
+      :root[data-shell="midnight"] { --accent:#5f5f81; --accent-edge:#343446; --accent-ink:#8383a3; }
+    }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; display:flex; flex-direction:column; background:var(--bg); color:var(--ink);
+      font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; }
+    header, footer { padding:0 16px; }
+    header { border-bottom:2px solid var(--ink); }
+    header a { display:inline-flex; align-items:center; min-height:64px; color:var(--ink); }
+    .wordmark { display:block; height:22px; width:auto; }
+    .wm-ink { fill:currentColor; } .wm-plate { fill:var(--accent); } .wm-hub { fill:var(--on-accent); }
+    main { flex:1; display:grid; place-items:center; padding:48px 16px; text-align:center; }
+    .lcd { display:inline-block; margin:0 0 24px; padding:18px 28px; border:10px solid var(--cart); border-radius:10px 10px 22px 10px; background:var(--lcd); color:var(--lcd-ink);
+      font:700 2.4rem/1 ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace; letter-spacing:.2em; }
+    h1 { margin:0 0 .3em; font-family:"Avenir Next Condensed","DIN Condensed","Bahnschrift Condensed",Bahnschrift,"Roboto Condensed","Arial Narrow",sans-serif;
+      font-stretch:condensed; font-weight:800; text-transform:uppercase; font-size:clamp(2.2rem,1.6rem + 3vw,3.6rem); line-height:.95; }
+    p { margin:0 auto 1.6em; color:var(--muted); max-width:40ch; }
+    .actions { display:flex; flex-wrap:wrap; gap:10px; justify-content:center; }
+    a { color:var(--accent-ink); }
+    .btn { display:inline-flex; align-items:center; min-height:44px; padding:10px 18px; border-radius:10px; font-weight:650; text-decoration:none;
+      border:1px solid var(--line-strong); background:var(--surface); color:var(--ink); box-shadow:0 3px 0 var(--line-strong); margin-bottom:3px; }
+    .btn:hover { background:var(--sunk); }
+    .btn.primary { background:var(--accent); border-color:var(--accent-edge); color:var(--on-accent); box-shadow:0 4px 0 var(--accent-edge); }
+    .btn:active { transform:translateY(2px); box-shadow:0 1px 0 var(--line-strong); }
+    :focus-visible { outline:3px solid var(--accent-ink); outline-offset:2px; border-radius:4px; }
+    footer { border-top:2px solid var(--ink); padding:24px 16px 40px; color:var(--muted); font-size:.875rem; text-align:center; }
+    @media (prefers-reduced-motion: reduce) { .btn:active { transform:none; } }
+  </style>
+</head>
+<body>
+  <header><a href="index.html"><svg class="wordmark" viewBox="0 0 75 11" width="150" height="22" role="img" aria-label="Chromatic Hub" shape-rendering="crispEdges" focusable="false"><path class="wm-ink" d="M1 2h3v1h-3zM0 3h1v1h-1zM4 3h1v1h-1zM0 4h1v1h-1zM0 5h1v1h-1zM0 6h1v1h-1zM0 7h1v1h-1zM4 7h1v1h-1zM1 8h3v1h-3zM6 2h1v1h-1zM10 2h1v1h-1zM6 3h1v1h-1zM10 3h1v1h-1zM6 4h1v1h-1zM10 4h1v1h-1zM6 5h5v1h-5zM6 6h1v1h-1zM10 6h1v1h-1zM6 7h1v1h-1zM10 7h1v1h-1zM6 8h1v1h-1zM10 8h1v1h-1zM12 2h4v1h-4zM12 3h1v1h-1zM16 3h1v1h-1zM12 4h1v1h-1zM16 4h1v1h-1zM12 5h4v1h-4zM12 6h1v1h-1zM14 6h1v1h-1zM12 7h1v1h-1zM15 7h1v1h-1zM12 8h1v1h-1zM16 8h1v1h-1zM19 2h3v1h-3zM18 3h1v1h-1zM22 3h1v1h-1zM18 4h1v1h-1zM22 4h1v1h-1zM18 5h1v1h-1zM22 5h1v1h-1zM18 6h1v1h-1zM22 6h1v1h-1zM18 7h1v1h-1zM22 7h1v1h-1zM19 8h3v1h-3zM24 2h1v1h-1zM28 2h1v1h-1zM24 3h2v1h-2zM27 3h2v1h-2zM24 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1zM24 5h1v1h-1zM26 5h1v1h-1zM28 5h1v1h-1zM24 6h1v1h-1zM28 6h1v1h-1zM24 7h1v1h-1zM28 7h1v1h-1zM24 8h1v1h-1zM28 8h1v1h-1zM31 2h3v1h-3zM30 3h1v1h-1zM34 3h1v1h-1zM30 4h1v1h-1zM34 4h1v1h-1zM30 5h5v1h-5zM30 6h1v1h-1zM34 6h1v1h-1zM30 7h1v1h-1zM34 7h1v1h-1zM30 8h1v1h-1zM34 8h1v1h-1zM36 2h5v1h-5zM38 3h1v1h-1zM38 4h1v1h-1zM38 5h1v1h-1zM38 6h1v1h-1zM38 7h1v1h-1zM38 8h1v1h-1zM42 2h3v1h-3zM43 3h1v1h-1zM43 4h1v1h-1zM43 5h1v1h-1zM43 6h1v1h-1zM43 7h1v1h-1zM42 8h3v1h-3zM47 2h3v1h-3zM46 3h1v1h-1zM50 3h1v1h-1zM46 4h1v1h-1zM46 5h1v1h-1zM46 6h1v1h-1zM46 7h1v1h-1zM50 7h1v1h-1zM47 8h3v1h-3z"/><path class="wm-plate" d="M55 0h19v1h1v9h-1v1h-19v-1h-1v-9h1z"/><path class="wm-hub" d="M56 2h1v1h-1zM60 2h1v1h-1zM56 3h1v1h-1zM60 3h1v1h-1zM56 4h1v1h-1zM60 4h1v1h-1zM56 5h5v1h-5zM56 6h1v1h-1zM60 6h1v1h-1zM56 7h1v1h-1zM60 7h1v1h-1zM56 8h1v1h-1zM60 8h1v1h-1zM62 2h1v1h-1zM66 2h1v1h-1zM62 3h1v1h-1zM66 3h1v1h-1zM62 4h1v1h-1zM66 4h1v1h-1zM62 5h1v1h-1zM66 5h1v1h-1zM62 6h1v1h-1zM66 6h1v1h-1zM62 7h1v1h-1zM66 7h1v1h-1zM63 8h3v1h-3zM68 2h4v1h-4zM68 3h1v1h-1zM72 3h1v1h-1zM68 4h1v1h-1zM72 4h1v1h-1zM68 5h4v1h-4zM68 6h1v1h-1zM72 6h1v1h-1zM68 7h1v1h-1zM72 7h1v1h-1zM68 8h4v1h-4z"/></svg></a></header>
+  <main>
+    <div>
+      <div class="lcd" aria-hidden="true">404</div>
+      <h1>Page not found</h1>
+      <p>This page doesn’t exist. It may have moved, or the link may be mistyped.</p>
+      <div class="actions">
+        <a class="btn primary" href="index.html">Browse the library</a>
+        <a class="btn" href="upload.html">Upload a game</a>
+        <a class="btn" href="about.html">About Chromatic Hub</a>
+      </div>
+    </div>
+  </main>
+  <footer>
+    Chromatic Hub is a fan project. It is not affiliated with or endorsed by ModRetro, OpenAI or Nintendo.
+  </footer>
+</body>
+</html>

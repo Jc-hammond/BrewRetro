@@ -1,0 +1,284 @@
+"""review.py against the local API server."""
+
+import datetime
+import hashlib
+import http.server
+import json
+import os
+import threading
+import unittest
+from unittest import mock
+
+from apihelpers import TOKEN, ApiServerCase, good_meta
+from helpers import make_png, make_rom, read_bytes, run_cli
+
+import review
+import validate
+
+
+class ReviewTests(ApiServerCase):
+    def setUp(self):
+        super().setUp()
+        self.rom = make_rom(seed=2000, size=64 * 1024, cgb=0x80)
+        self.cover = make_png(colour=(200, 10, 10))
+        meta = good_meta(sourceUrl="https://example.com/src", concept="A longer idea.", verifiedOnChromatic=True)
+        status, _, data = self.submit(meta=meta, rom=self.rom, cover=self.cover)
+        self.assertEqual(status, 201, data)
+        self.id = data["id"]
+        self.catalog = os.path.join(self.site, "games.json")
+        env = {"CHROMATIC_HUB_ADMIN_TOKEN": TOKEN, "CHROMATIC_HUB_URL": self.base}
+        patcher = mock.patch.dict(os.environ, env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def review(self, *argv):
+        return run_cli(review.main, ["--site-dir", self.site, "--pending-dir", self.path("fetched"), *argv])
+
+    def test_list(self):
+        self.submit(meta=good_meta(title="A Second Game With A Rather Long Title That Wraps"),
+                    rom=make_rom(seed=2001))
+        code, out, err = self.review("list")
+        self.assertEqual(code, 0, err)
+        lines = out.splitlines()
+        self.assertTrue(lines[0].startswith("ID"))
+        self.assertIn("TITLE", lines[0])
+        self.assertIn(self.id, lines[1])
+        self.assertIn("Star Hopper", lines[1])
+        self.assertIn("64 KB", lines[1])
+        self.assertIn("2 pending submissions.", out)
+        self.assertNotIn(TOKEN, out + err)
+        self.assertNotIn("ada@example.com", out)
+
+    def test_list_empty(self):
+        self.api.submissions.delete(self.id)
+        code, out, _ = self.review("list")
+        self.assertEqual((code, out.strip()), (0, "No pending submissions."))
+
+    def test_show_includes_contact(self):
+        code, out, err = self.review("show", self.id)
+        self.assertEqual(code, 0, err)
+        self.assertIn("ada@example.com", out)
+        self.assertIn("private", out)
+        self.assertIn(hashlib.sha256(self.rom).hexdigest(), out)
+        self.assertIn("Collect every star.", out)
+        self.assertNotIn(TOKEN, out + err)
+
+    def test_fetch(self):
+        code, out, err = self.review("fetch", self.id)
+        self.assertEqual(code, 0, err)
+        d = self.path("fetched", self.id)
+        self.assertEqual(read_bytes(os.path.join(d, "rom.gbc")), self.rom)
+        self.assertEqual(read_bytes(os.path.join(d, "cover.png")), self.cover)
+        self.assertEqual(json.loads(read_bytes(os.path.join(d, "record.json")))["id"], self.id)
+        self.assertIn(self.id, self.pending_ids())  # fetch does not delete
+
+    def test_fetch_refuses_pending_dir_inside_site(self):
+        code, _, err = run_cli(review.main, ["--site-dir", self.site, "--pending-dir",
+                                             os.path.join(self.site, "p"), "fetch", self.id])
+        self.assertEqual(code, 1)
+        self.assertIn("must not be inside the site", err)
+        self.assertFalse(os.path.exists(os.path.join(self.site, "p")))
+
+    def test_approve(self):
+        code, out, err = self.review("approve", self.id, "--added-at", "2026-11-13")
+        self.assertEqual(code, 0, err)
+        data = json.loads(read_bytes(self.catalog))
+        first = data["games"][0]
+        self.assertEqual([g["slug"] for g in data["games"]], ["star-hopper", "old-game"])
+        self.assertEqual(first, {
+            "slug": "star-hopper", "title": "Star Hopper",
+            "description": "Hop between asteroids.\nCollect every star.",
+            "creator": {"name": "Ada Example", "url": "https://example.com/ada"},
+            "tags": ["arcade", "platformer"], "addedAt": "2026-11-13",
+            "rom": {"path": "games/star-hopper/star-hopper.gbc", "sizeBytes": 65536,
+                    "sha256": hashlib.sha256(self.rom).hexdigest(), "cgb": "enhanced"},
+            "cover": "games/star-hopper/cover.png", "sourceUrl": "https://example.com/src",
+            "license": "MIT", "verifiedOnChromatic": True, "concept": "A longer idea.",
+        })
+        d = os.path.join(self.site, "games", "star-hopper")
+        self.assertEqual(read_bytes(os.path.join(d, "star-hopper.gbc")), self.rom)
+        self.assertEqual(read_bytes(os.path.join(d, "cover.png")), self.cover)
+        self.assertEqual(self.pending_ids(), [])  # remote deleted
+        r = validate.validate_catalog(self.site)
+        self.assertTrue(r["ok"], validate.format_report(r))
+        for line in ("Deleted the remote submission", "tools/serve.py", "tools/package.py",
+                     "chromatic-hub-site.zip"):
+            self.assertIn(line, out)
+        self.assertNotIn(TOKEN, out + err)
+        # the private contact email never lands in site/
+        for root, _, files in os.walk(self.site):
+            for name in files:
+                self.assertNotIn(b"ada@example.com", read_bytes(os.path.join(root, name)), name)
+        self.assertFalse(os.path.exists(self.path("fetched")))
+
+    def test_approve_default_date_and_custom_slug(self):
+        code, _, err = self.review("approve", self.id, "--slug", "hopper")
+        self.assertEqual(code, 0, err)
+        first = json.loads(read_bytes(self.catalog))["games"][0]
+        self.assertEqual(first["slug"], "hopper")
+        self.assertEqual(first["addedAt"], datetime.date.today().isoformat())
+
+    def test_approve_dry_run_changes_nothing(self):
+        before = read_bytes(self.catalog)
+        code, out, err = self.review("approve", self.id, "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn('"slug": "star-hopper"', out)
+        self.assertEqual(read_bytes(self.catalog), before)
+        self.assertFalse(os.path.exists(os.path.join(self.site, "games", "star-hopper")))
+        self.assertEqual(self.pending_ids(), [self.id])
+
+    def test_approve_keep_remote(self):
+        code, out, err = self.review("approve", self.id, "--keep-remote")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Kept the remote submission", out)
+        self.assertEqual(self.pending_ids(), [self.id])
+        self.assertEqual(json.loads(read_bytes(self.catalog))["games"][0]["slug"], "star-hopper")
+        # approving again is refused: slug and ROM are both in the catalog now
+        before = read_bytes(self.catalog)
+        code, _, err = self.review("approve", self.id)
+        self.assertEqual(code, 1)
+        self.assertIn("already in the catalog", err)
+        self.assertEqual(read_bytes(self.catalog), before)
+        self.assertEqual(self.pending_ids(), [self.id])
+        code, _, err = self.review("approve", self.id, "--slug", "other")
+        self.assertEqual(code, 1)
+        self.assertIn("this ROM is already in the catalog as 'star-hopper'", err)
+
+    def test_approve_refuses_tampered_rom(self):
+        with open(os.path.join(self.pending, self.id, "rom.gbc"), "wb") as f:
+            f.write(make_rom(seed=2099, size=64 * 1024, cgb=0x80))
+        before = read_bytes(self.catalog)
+        code, _, err = self.review("approve", self.id)
+        self.assertEqual(code, 1)
+        self.assertIn("SHA-256", err)
+        self.assertEqual(read_bytes(self.catalog), before)
+        self.assertEqual(self.pending_ids(), [self.id])
+
+    def test_approve_revalidates_record_and_cover(self):
+        rec_path = os.path.join(self.pending, self.id, "record.json")
+        rec = json.loads(read_bytes(rec_path))
+        rec["tags"] = ["fps"]
+        with open(rec_path, "w") as f:
+            json.dump(rec, f)
+        code, _, err = self.review("approve", self.id)
+        self.assertEqual(code, 1)
+        self.assertIn("tags", err)
+        rec["tags"] = ["arcade"]
+        with open(rec_path, "w") as f:
+            json.dump(rec, f)
+        with open(os.path.join(self.pending, self.id, "cover.png"), "wb") as f:
+            f.write(make_png(10, 10))
+        code, _, err = self.review("approve", self.id)
+        self.assertEqual(code, 1)
+        self.assertIn("160x144", err)
+        self.assertEqual(len(json.loads(read_bytes(self.catalog))["games"]), 1)
+
+    def test_approve_unknown_id(self):
+        code, _, err = self.review("approve", "abcdef-01234567")
+        self.assertEqual(code, 1)
+        self.assertIn("404", err)
+
+    def test_reject(self):
+        code, _, err = self.review("reject", self.id)
+        self.assertEqual(code, 1)
+        self.assertIn("--yes", err)
+        self.assertEqual(self.pending_ids(), [self.id])
+        code, out, err = self.review("reject", self.id, "--yes")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.pending_ids(), [])
+        code, _, err = self.review("reject", self.id, "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn("404", err)
+
+    def test_bad_ids_are_refused_before_any_request(self):
+        for bad in ("../x", "ABCDEF-01234567", "abcdef-01234567/rom"):
+            with mock.patch.object(review.AdminClient, "request", side_effect=AssertionError("no request")):
+                code, _, err = self.review("show", bad)
+            self.assertEqual(code, 1)
+            self.assertIn("not a submission id", err)
+
+    def test_bad_and_missing_token(self):
+        with mock.patch.dict(os.environ, {"CHROMATIC_HUB_ADMIN_TOKEN": "wrong-token-but-long-enough"}):
+            code, out, err = self.review("list")
+        self.assertEqual(code, 1)
+        self.assertIn("401", err)
+        self.assertIn("CHROMATIC_HUB_ADMIN_TOKEN", err)
+        self.assertNotIn("wrong-token-but-long-enough", out + err)
+        with mock.patch.dict(os.environ, {"CHROMATIC_HUB_ADMIN_TOKEN": ""}):
+            code, _, err = self.review("list")
+        self.assertEqual(code, 1)
+        self.assertIn("Set the admin token", err)
+
+    def test_token_is_not_a_command_line_flag(self):
+        code, _, err = self.review("--token", TOKEN, "list")
+        self.assertNotEqual(code, 0)
+
+    def test_admin_disabled_message(self):
+        self.api.admin_token = "short"
+        code, _, err = self.review("list")
+        self.assertEqual(code, 1)
+        self.assertIn("admin_disabled", err)
+        self.assertIn("ADMIN_TOKEN", err)
+
+    def test_network_failure_and_timeout(self):
+        port = self.port
+        self.server.shutdown()
+        self.server.server_close()
+        code, _, err = self.review("--url", f"http://127.0.0.1:{port}", "list")
+        self.assertEqual(code, 1)
+        self.assertIn("Cannot reach", err)
+        with mock.patch("review.urllib.request.OpenerDirector.open", side_effect=TimeoutError()):
+            code, _, err = self.review("--timeout", "0.5", "list")
+        self.assertEqual(code, 1)
+        self.assertIn("Timed out after 0.5s", err)
+
+    def test_user_agent_and_auth_header(self):
+        seen = {}
+        real = review.urllib.request.OpenerDirector.open
+
+        def spy(opener, req, *a, **kw):
+            seen["ua"] = req.get_header("User-agent")
+            seen["timeout"] = kw.get("timeout")
+            return real(opener, req, *a, **kw)
+
+        with mock.patch("review.urllib.request.OpenerDirector.open", spy):
+            self.assertEqual(self.review("list")[0], 0)
+        self.assertTrue(seen["ua"].startswith("ChromaticHub-review/"))
+        self.assertEqual(seen["timeout"], review.DEFAULT_TIMEOUT)
+
+    def test_https_rule(self):
+        for url in ("http://example.com", "http://10.0.0.5:8113", "ftp://example.com", "example.com",
+                    "http://localhost.example.com"):
+            with self.subTest(url=url):
+                with mock.patch.object(review.AdminClient, "request", side_effect=AssertionError("no request")):
+                    code, _, err = self.review("--url", url, "list")
+                self.assertEqual(code, 1)
+                self.assertIn("https", err)
+        for url in ("https://chromatic-hub.pages.dev", "http://localhost:8113", "http://127.0.0.1:8113/"):
+            self.assertTrue(review.check_base_url(url).startswith(url.rstrip("/")))
+        with mock.patch.dict(os.environ, {"CHROMATIC_HUB_URL": ""}):
+            code, _, err = self.review("list")
+        self.assertEqual(code, 1)
+        self.assertIn("CHROMATIC_HUB_URL", err)
+
+    def test_redirects_are_not_followed(self):
+        class Redirect(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", "http://127.0.0.1:1/steal")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        code, _, err = self.review("--url", f"http://127.0.0.1:{srv.server_address[1]}", "list")
+        self.assertEqual(code, 1)
+        self.assertIn("redirected", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

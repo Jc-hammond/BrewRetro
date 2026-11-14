@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en" data-layout="screen">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>Player · Chromatic Hub</title>
+  <script>
+    /* Before first paint: pick the layout and the shell colour, so the page never
+       flashes the wrong one; shell.js keeps both up to date. The shell table, the
+       storage key and the 0.8 aspect rule must agree with config.js. */
+    (function () {
+      var d = document.documentElement, ui = '', shell = 'wave';
+      try { ui = new URLSearchParams(location.search).get('ui') || ''; } catch (e) {}
+      var w = window.innerWidth, h = window.innerHeight;
+      d.setAttribute('data-layout', ui === 'device' || ui === 'screen' ? ui : (h > 0 && w / h <= 0.8 ? 'device' : 'screen'));
+      var S = { wave: '#2F7FE0', inferno: '#E0452B', leaf: '#3FA65A', bubblegum: '#F06BA8', volt: '#F2C230', midnight: '#2B2B33' };
+      try { var v = localStorage.getItem('chromatic-hub:shell'); if (v && S.hasOwnProperty(v)) shell = v; } catch (e) {}
+      d.setAttribute('data-shell', shell);
+      d.style.setProperty('--shell', S[shell]);
+    })();
+  </script>
+  <link rel="stylesheet" href="player.css">
+  <!-- The modules needed at load; emulator.js and binjgb wait for intent (engine.js). -->
+  <link rel="modulepreload" href="player.js">
+  <link rel="modulepreload" href="config.js">
+  <link rel="modulepreload" href="storage.js">
+  <link rel="modulepreload" href="debug.js">
+  <link rel="modulepreload" href="ui.js">
+  <link rel="modulepreload" href="parent.js">
+  <link rel="modulepreload" href="shell.js">
+  <link rel="modulepreload" href="input.js">
+  <link rel="modulepreload" href="saves.js">
+  <link rel="modulepreload" href="engine.js">
+  <link rel="modulepreload" href="plays.js">
+  <link rel="modulepreload" href="session.js">
+  <link rel="modulepreload" href="local.js">
+</head>
+<body>
+  <main id="app" class="app" data-state="loading" aria-label="Game Boy Color player">
+    <div class="shell">
+      <!-- Utility controls set into the top edge of the shell (device layout). -->
+      <div class="shell-top" role="toolbar" aria-label="Player controls">
+        <button type="button" class="nub" id="shellBtn" aria-label="Shell colour" aria-expanded="false" aria-controls="picker" title="Shell colour">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z"/></svg>
+        </button>
+        <span class="nub-gap"></span>
+        <button type="button" class="nub" id="devPauseBtn" aria-label="Pause" title="Pause (Esc)" disabled>
+          <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+          <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+        </button>
+        <button type="button" class="nub" id="devMuteBtn" aria-label="Mute" aria-pressed="false" title="Mute (M)">
+          <svg class="i-sound" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <svg class="i-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" class="nub" id="devFsBtn" aria-label="Fullscreen" title="Fullscreen (F)" hidden>
+          <svg class="i-fs" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg class="i-fs-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+
+      <div class="picker" id="picker" role="group" aria-label="Shell colour" hidden>
+        <button type="button" class="swatch" data-shell="wave" aria-label="Wave" aria-pressed="false"></button>
+        <button type="button" class="swatch" data-shell="inferno" aria-label="Inferno" aria-pressed="false"></button>
+        <button type="button" class="swatch" data-shell="leaf" aria-label="Leaf" aria-pressed="false"></button>
+        <button type="button" class="swatch" data-shell="bubblegum" aria-label="Bubblegum" aria-pressed="false"></button>
+        <button type="button" class="swatch" data-shell="volt" aria-label="Volt" aria-pressed="false"></button>
+        <button type="button" class="swatch" data-shell="midnight" aria-label="Midnight" aria-pressed="false"></button>
+      </div>
+
+      <div class="lens">
+        <span class="led" aria-hidden="true"></span>
+        <section class="stage">
+          <div class="viewport" id="viewport">
+            <div class="screen" id="screen">
+              <img class="cover" id="cover" alt="" width="160" height="144" decoding="async" hidden>
+              <canvas id="canvas" width="160" height="144" aria-label="Game screen" hidden></canvas>
+
+              <div class="overlay start" id="startOverlay">
+                <button type="button" class="big-play" id="playBtn" aria-describedby="gameTitle" disabled>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+                  <span id="playLabel">Loading…</span>
+                </button>
+                <p class="title" id="gameTitle"></p>
+              </div>
+
+              <div class="overlay paused" id="pausedOverlay" hidden>
+                <button type="button" class="big-play" id="resumeBtn">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+                  <span>Resume</span>
+                </button>
+                <p class="hint">Paused</p>
+              </div>
+
+              <div class="overlay error" id="errorOverlay" role="alert" hidden>
+                <p class="error-title" id="errorTitle">Something went wrong</p>
+                <p class="error-text" id="errorText"></p>
+                <a class="error-link" href="../index.html" target="_top">Browse the library</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="bar" id="bar" role="toolbar" aria-label="Player controls">
+            <button type="button" class="bar-btn" id="pauseBtn" aria-label="Pause" title="Pause (Esc)" disabled>
+              <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+              <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+            </button>
+            <button type="button" class="bar-btn" id="muteBtn" aria-label="Mute" aria-pressed="false" title="Mute (M)">
+              <svg class="i-sound" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <svg class="i-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            </button>
+            <button type="button" class="bar-btn" id="fsBtn" aria-label="Fullscreen" title="Fullscreen (F)" hidden>
+              <svg class="i-fs" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg class="i-fs-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <!-- The shell's own keys (device layout). data-zone marks a pointer area,
+           data-key the Game Boy button an element presses and shows. -->
+      <div class="dev-dpad" data-zone="dpad" role="group" aria-label="D-pad">
+        <span class="d-bar d-v" aria-hidden="true"></span>
+        <span class="d-bar d-h" aria-hidden="true"></span>
+        <button type="button" class="d-arm up" data-key="up" tabindex="-1" aria-label="Up"></button>
+        <button type="button" class="d-arm right" data-key="right" tabindex="-1" aria-label="Right"></button>
+        <button type="button" class="d-arm down" data-key="down" tabindex="-1" aria-label="Down"></button>
+        <button type="button" class="d-arm left" data-key="left" tabindex="-1" aria-label="Left"></button>
+        <span class="d-hub" aria-hidden="true"></span>
+      </div>
+      <div class="dev-ab" data-zone="buttons" role="group" aria-label="Action buttons">
+        <span class="ab-well" aria-hidden="true"></span>
+        <button type="button" class="key-round b" data-key="b" tabindex="-1" aria-label="B"></button>
+        <button type="button" class="key-round a" data-key="a" tabindex="-1" aria-label="A"></button>
+        <span class="engrave lbl-b" aria-hidden="true">B</span>
+        <span class="engrave lbl-a" aria-hidden="true">A</span>
+      </div>
+      <div class="dev-meta" data-zone="buttons" role="group" aria-label="Select and Start">
+        <button type="button" class="key-pill select" data-key="select" tabindex="-1" aria-label="Select"></button>
+        <button type="button" class="key-pill start" data-key="start" tabindex="-1" aria-label="Start"></button>
+        <span class="engrave lbl-select" aria-hidden="true">SELECT</span>
+        <span class="engrave lbl-start" aria-hidden="true">START</span>
+      </div>
+      <svg class="speaker" viewBox="0 0 100 80" aria-hidden="true" focusable="false">
+        <g stroke-linecap="round">
+          <path d="M14 66 L40 14"/><path d="M28 70 L56 14"/><path d="M42 74 L72 14"/>
+          <path d="M56 78 L86 18"/><path d="M70 78 L92 34"/><path d="M84 76 L96 52"/>
+        </g>
+      </svg>
+    </div>
+
+    <!-- Touch controls for the screen layout. -->
+    <section class="pad" id="pad" aria-label="On-screen controls" hidden>
+      <div class="dpad" data-zone="dpad" role="group" aria-label="D-pad">
+        <span class="dpad-arm up" data-key="up"></span>
+        <span class="dpad-arm right" data-key="right"></span>
+        <span class="dpad-arm down" data-key="down"></span>
+        <span class="dpad-arm left" data-key="left"></span>
+        <span class="dpad-hub"></span>
+      </div>
+      <div class="meta-btns" data-zone="buttons">
+        <button type="button" class="pill" data-key="select" tabindex="-1" aria-label="Select">Select</button>
+        <button type="button" class="pill" data-key="start" tabindex="-1" aria-label="Start">Start</button>
+      </div>
+      <div class="ab" data-zone="buttons">
+        <button type="button" class="round b" data-key="b" tabindex="-1" aria-label="B">B</button>
+        <button type="button" class="round a" data-key="a" tabindex="-1" aria-label="A">A</button>
+      </div>
+    </section>
+
+    <p class="sr-only" id="status" aria-live="polite"></p>
+  </main>
+
+  <!-- The emulator (binjgb by Ben Smith, MIT licensed: ../vendor/binjgb/LICENSE) is
+       loaded by engine.js only when the player is about to be used. -->
+  <script type="module" src="player.js"></script>
+</body>
+</html>

@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "games": [
+    {
+      "slug": "meteor-mayhem",
+      "title": "Meteor Mayhem",
+      "description": "A fast arcade shooter: dodge incoming rocks, blast drones, chain kills, dash through danger, and defeat the final boss.",
+      "creator": { "name": "Nirmal Utwani", "url": "https://github.com/nirmal91/chromatic-modretro-games" },
+      "tags": ["arcade", "shooter"],
+      "addedAt": "2026-11-13",
+      "rom": {
+        "path": "games/meteor-mayhem/meteor-mayhem.gbc",
+        "sizeBytes": 32768,
+        "sha256": "3577e60c7902da4817c42eb54553b97a3f1eedfd1ae513c69ff418b8315ae487",
+        "cgb": "only"
+      },
+      "cover": "games/meteor-mayhem/cover.png",
+      "sourceUrl": "https://github.com/nirmal91/chromatic-modretro-games/tree/HEAD/games/meteor-mayhem",
+      "license": "MIT",
+      "verifiedOnChromatic": false
+    },
+    {
+      "slug": "midnight-courier",
+      "title": "Midnight Courier",
+      "description": "A short neon heist with four sectors, three cores, a cipher, and a timed getaway.",
+      "creator": { "name": "Nirmal Utwani", "url": "https://github.com/nirmal91/chromatic-modretro-games" },
+      "tags": ["adventure", "action"],
+      "addedAt": "2026-11-12",
+      "rom": {
+        "path": "games/midnight-courier/midnight-courier.gbc",
+        "sizeBytes": 131072,
+        "sha256": "e4db6de38cb6bdc27e61bf8aac6a0b8b8cbde4cc9c81e25dce794a5f6ec9e7fa",
+        "cgb": "only"
+      },
+      "cover": "games/midnight-courier/cover.png",
+      "sourceUrl": "https://github.com/nirmal91/chromatic-modretro-games/tree/HEAD/games/midnight-courier",
+      "license": "MIT",
+      "verifiedOnChromatic": false
+    },
+    {
+      "slug": "storm-riders",
+      "title": "Storm Riders",
+      "description": "Flap through a nebula, steal the high ground, and dive onto rival riders across three escalating waves.",
+      "creator": { "name": "Nirmal Utwani", "url": "https://github.com/nirmal91/chromatic-modretro-games" },
+      "tags": ["arcade", "action"],
+      "addedAt": "2026-11-11",
+      "rom": {
+        "path": "games/storm-riders/storm-riders.gbc",
+        "sizeBytes": 32768,
+        "sha256": "a8de24aaead15c4809923f74c6659c53871e6b10032c56944b5f8c5559c5d027",
+        "cgb": "only"
+      },
+      "cover": "games/storm-riders/cover.png",
+      "sourceUrl": "https://github.com/nirmal91/chromatic-modretro-games/tree/HEAD/games/arcade-five",
+      "license": "MIT",
+      "verifiedOnChromatic": false
+    },
+    {
+      "slug": "cargo-crush",
+      "title": "Cargo Crush",
+      "description": "Shove heavy cargo through a drifting depot. Pin the hunter drones, fire a pulse when cornered, and survive three rounds.",
+      "creator": { "name": "Nirmal Utwani", "url": "https://github.com/nirmal91/chromatic-modretro-games" },
+      "tags": ["arcade", "puzzle"],
+      "addedAt": "2026-11-10",
+      "rom": {
+        "path": "games/cargo-crush/cargo-crush.gbc",
+        "sizeBytes": 32768,
+        "sha256": "78a737813cc07a9ddc4cf6898e935047da39cdb62073332f599ecc8908db0eed",
+        "cgb": "only"
+      },
+      "cover": "games/cargo-crush/cover.png",
+      "sourceUrl": "https://github.com/nirmal91/chromatic-modretro-games/tree/HEAD/games/arcade-five",
+      "license": "MIT",
+      "verifiedOnChromatic": false
+    },
+    {
+      "slug": "pocket-blocks",
+      "title": "Pocket Blocks",
+      "description": "Stack seven shapes, clear rows, and keep up as the blocks fall faster.",
+      "creator": { "name": "Nirmal Utwani", "url": "https://github.com/nirmal91/chromatic-modretro-games" },
+      "tags": ["puzzle"],
+      "addedAt": "2026-11-09",
+      "rom": {
+        "path": "games/pocket-blocks/pocket-blocks.gbc",
+        "sizeBytes": 32768,
+        "sha256": "68fb91008df53f204f87d028015d4526132fa6a3fe6551f56683f7f875fdb4c9",
+        "cgb": "enhanced"
+      },
+      "cover": "games/pocket-blocks/cover.png",
+      "sourceUrl": "https://github.com/nirmal91/chromatic-modretro-games/tree/HEAD/games/pocket-blocks",
+      "license": "MIT",
+      "verifiedOnChromatic": false
+    },
+    {
+      "slug": "pocket-snake",
+      "title": "Pocket Snake",
+      "description": "Grow through a pocket garden. Eat fruit, pick up speed, and avoid your own tail.",
+      "creator": { "name": "Nirmal Utwani", "url": "https://github.com/nirmal91/chromatic-modretro-games" },
+      "tags": ["arcade"],
+      "addedAt": "2026-11-08",
+      "rom": {
+        "path": "games/pocket-snake/pocket-snake.gbc",
+        "sizeBytes": 32768,
+        "sha256": "2de5b922dab799ef12653edca9c3d7ed7f4f6a6303c54914be53841badb06c2f",
+        "cgb": "enhanced"
+      },
+      "cover": "games/pocket-snake/cover.png",
+      "sourceUrl": "https://github.com/nirmal91/chromatic-modretro-games/tree/HEAD/games/pocket-snake",
+      "license": "MIT",
+      "verifiedOnChromatic": false
+    }
+  ]
+}
