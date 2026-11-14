@@ -1255,6 +1255,14 @@ a.tag:hover { background: var(--sunk); }
   .capture { grid-template-columns: minmax(250px, 340px) minmax(0, 1fr); gap: 28px; align-items: start; }
   .capture-device { margin: 0; }
 }
+/* A phone on its side is too short for the handheld, so the game takes the screen (the player
+   shows its screen layout) and Print sits in a strip right under it: one screen holds both. */
+@media (orientation: landscape) and (max-height: 480px) {
+  :root:has(.bench[data-step="2"]) { --print-strip: 64px; scroll-padding-bottom: var(--print-strip); }
+  .capture { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .capture-device { width: 100%; height: calc(100svh - var(--print-strip, 64px)); aspect-ratio: auto; }
+  .print-button { min-height: 48px; padding-block: 8px; }
+}
 .capture-side { min-width: 0; }
 .rom-chip {
   display: flex;

@@ -1,12 +1,14 @@
-// Step 2 of upload.html, Play: the game runs in the player, drawn as the handheld
-// (play/index.html?local=1&ui=device, sent the ROM by postMessage), and Print turns the current
-// frame into the cover. The handheld is used on every screen size: it is what the visitor holds
-// on the game page, and on a phone it brings the on-screen buttons needed to play at all.
+// Step 2 of upload.html, Play: the game runs in the player (play/index.html?local=1, sent the
+// ROM by postMessage), and Print turns the current frame into the cover. The box is the handheld's
+// shape, so the player draws the handheld: what the visitor holds on the game page, and on a
+// phone the on-screen buttons needed to play at all. On a phone held sideways the box is wide
+// instead (site.css) and the player shows its screen layout, as on the game page.
 import { PLAYER_MESSAGE_TAG } from './contract.js';
+import { bringIntoView } from './dom.js';
 import { checkCoverPng } from './romcheck.js';
 import { applyShell } from './shell.js';
 
-const PLAYER_SRC = 'play/index.html?local=1&ui=device';
+const PLAYER_SRC = 'play/index.html?local=1';
 const CAPTURE_TIMEOUT_MS = 4000;
 
 const $ = (id) => document.getElementById(id);
@@ -103,6 +105,9 @@ function onPlayerMessage(e) {
   if (d.type === 'shell' && typeof d.shell === 'string') {
     // The handheld's own colour picker re-tints the page too (it also writes the storage key).
     applyShell(d.shell);
+  } else if (d.type === 'started') {
+    // Print sits right under the game: bring both onto the screen.
+    bringIntoView(device);
   } else if (d.type === 'capture' && capturePending) {
     clearCaptureWait();
     if (!(d.png instanceof ArrayBuffer)) {
