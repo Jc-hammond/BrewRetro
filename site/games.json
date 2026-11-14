@@ -2,22 +2,6 @@
   "version": 1,
   "games": [
     {
-      "slug": "zz-publish-test-2mb",
-      "title": "LIVE TEST 2MB - reject me",
-      "description": "Automated live test submission. Please reject.",
-      "creator": { "name": "Site test" },
-      "tags": ["other"],
-      "addedAt": "2026-11-14",
-      "rom": {
-        "path": "games/zz-publish-test-2mb/zz-publish-test-2mb.gbc",
-        "sizeBytes": 2097152,
-        "sha256": "4dc785a331284002ac6a8210df3da94465b27252976c7077380d14581ae2636c",
-        "cgb": "enhanced"
-      },
-      "cover": "games/zz-publish-test-2mb/cover.png",
-      "verifiedOnChromatic": false
-    },
-    {
       "slug": "meteor-mayhem",
       "title": "Meteor Mayhem",
       "description": "A fast arcade shooter: dodge incoming rocks, blast drones, chain kills, dash through danger, and defeat the final boss.",
