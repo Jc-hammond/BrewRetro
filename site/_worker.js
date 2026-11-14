@@ -272,6 +272,10 @@ export async function constantTimeEqual(a, b) {
 // ("f u n" -> "fun") and runs of the same letter collapsed ("cooool" -> "col"). A term matches a
 // whole token, optionally with one of MATCH_SUFFIXES; multi-word terms match consecutive tokens.
 // A `!` counts as an `i` only when a letter follows it, so a sentence's final `!` stays punctuation.
+//
+// Collapsing makes some ordinary words equal a term. ALLOWED_SPELLINGS lists the ones worth
+// keeping: a word written plainly (no look-alikes, not spelled out letter by letter) with exactly
+// one of those spellings matches nothing. Any other way of writing it is still matched.
 // ---------------------------------------------------------------------------------------------
 
 // The moderation word lists, already in the matcher's normal form. Server-side only: never move them into browser code.
@@ -311,6 +315,7 @@ export const COMMERCIAL_TERMS = [
   "angry birds", "candy crush", "disney", "star wars", "playstation", "xbox", "warcraft",
   "starcraft", "skyrim", "genshin impact", "harvest mon"
 ];
+export const ALLOWED_SPELLINGS = ["niger"];
 /* MODERATION:END */
 
 const LETTER = /^\p{L}$/u;
@@ -341,28 +346,44 @@ export function collapseRepeats(token) {
   return out;
 }
 
-/** The comparable tokens of a text (see the section comment). One pass; no per-term work. */
-export function moderationTokens(text) {
+const NO_SPELLINGS = new Set();
+
+/**
+ * The comparable tokens of a text (see the section comment). One pass; no per-term work. A word
+ * written plainly as one of the `allowed` spellings leaves an empty token: it matches no term,
+ * and still keeps its neighbours apart.
+ */
+export function moderationTokens(text, allowed = NO_SPELLINGS) {
   const chars = [...text.normalize('NFKD').replace(COMBINING_MARKS, '').toLowerCase()];
   const raw = [];
   let cur = '';
+  let plain = true; // no look-alike has been mapped into `cur`
+  const endToken = () => {
+    if (cur) raw.push(plain && allowed.has(cur) ? '' : cur);
+    cur = '';
+    plain = true;
+  };
   for (let i = 0; i < chars.length;) {
     const ch = chars[i];
     if (ch === '!') {
       let j = i;
       while (chars[j] === '!') j++;
       const next = chars[j];
-      if (next !== undefined && (LETTER.test(next) || LOOKALIKES.has(next))) cur += 'i'.repeat(j - i);
-      else if (cur) { raw.push(cur); cur = ''; }
+      if (next !== undefined && (LETTER.test(next) || LOOKALIKES.has(next))) {
+        cur += 'i'.repeat(j - i);
+        plain = false;
+      } else endToken();
       i = j;
       continue;
     }
     const mapped = LOOKALIKES.get(ch) || ch;
-    if (LETTER.test(mapped)) cur += mapped;
-    else if (cur) { raw.push(cur); cur = ''; }
+    if (LETTER.test(mapped)) {
+      cur += mapped;
+      if (mapped !== ch) plain = false;
+    } else endToken();
     i++;
   }
-  if (cur) raw.push(cur);
+  endToken();
 
   const joined = [];
   let run = '';
@@ -406,13 +427,23 @@ export function createMatcher(terms) {
   };
 }
 
-/** The three matchers for a set of lists: { blocked, flagged, commercial } arrays of terms. */
+/**
+ * The three matchers for a set of lists ({ blocked, flagged, commercial } arrays of terms), and
+ * the set of `allowed` spellings (optional) to tokenise the screened text with.
+ */
 export function buildWordFilter(lists) {
-  return { blocked: createMatcher(lists.blocked), flagged: createMatcher(lists.flagged), commercial: createMatcher(lists.commercial) };
+  return {
+    blocked: createMatcher(lists.blocked),
+    flagged: createMatcher(lists.flagged),
+    commercial: createMatcher(lists.commercial),
+    allowed: new Set(lists.allowed || []),
+  };
 }
 
 // Built once per isolate.
-const WORD_FILTER = buildWordFilter({ blocked: BLOCKED_TERMS, flagged: FLAGGED_TERMS, commercial: COMMERCIAL_TERMS });
+const WORD_FILTER = buildWordFilter({
+  blocked: BLOCKED_TERMS, flagged: FLAGGED_TERMS, commercial: COMMERCIAL_TERMS, allowed: ALLOWED_SPELLINGS,
+});
 
 export function hasHiddenChars(text) {
   return HIDDEN_CHARS.test(text);
@@ -441,7 +472,7 @@ export function linkNote(value) {
  * details (`contact`).
  */
 function screenText(value, field, rejectMessage, words, { commercial = false, contact = false } = {}) {
-  const tokens = moderationTokens(value);
+  const tokens = moderationTokens(value, words.allowed);
   if (words.blocked.find(tokens) !== null) throw new ApiError(400, 'content_rejected', rejectMessage, field);
   const flags = [];
   const crude = words.flagged.find(tokens);
@@ -1413,7 +1444,7 @@ function isWorkerSourcePath(pathname) {
 
 /**
  * The real entry point, with injectable dependencies for tests: the clock, outbound fetch, the
- * cache, and `wordLists` ({ blocked, flagged, commercial }), a test-only stand-in for the real
+ * cache, and `wordLists` ({ blocked, flagged, commercial, allowed }), a test-only stand-in for the real
  * moderation lists so tests never need to spell out offensive words.
  */
 export async function handle(request, env, ctx, deps = {}) {

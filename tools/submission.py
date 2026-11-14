@@ -117,7 +117,7 @@ def _screen(value: str, field: str, reject_message: str, words: Optional[WordFil
     """content_rejected (never echoing the text) on a blocked term; otherwise the field's flags."""
     flags: List[Dict[str, str]] = []
     if words is not None:
-        toks = tokens(value)
+        toks = tokens(value, words.allowed)
         if words.blocked.find(toks) is not None:
             raise SubmissionError("content_rejected", reject_message, field)
         crude = words.flagged.find(toks)

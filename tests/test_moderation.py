@@ -34,7 +34,7 @@ class ParityCaseTests(unittest.TestCase):
 
     def test_matching(self):
         for c in CASES["match"]:
-            toks = tokens(c["text"])
+            toks = tokens(c["text"], self.words.allowed)
             got = {k: getattr(self.words, k).find(toks) for k in ("blocked", "flagged", "commercial")}
             self.assertEqual(got, {k: c[k] for k in got}, c["text"])
 
@@ -74,11 +74,12 @@ class MatcherTests(unittest.TestCase):
 
 class WordListParserTests(unittest.TestCase):
     BLOCK = ('/* MODERATION:BEGIN */\nexport const BLOCKED_TERMS = ["a b", "c"];\n'
-             'export const FLAGGED_TERMS = [\n  "d"\n];\nconst COMMERCIAL_TERMS = ["e"];\n/* MODERATION:END */\n')
+             'export const FLAGGED_TERMS = [\n  "d"\n];\nconst COMMERCIAL_TERMS = ["e"];\n'
+             'export const ALLOWED_SPELLINGS = ["f"];\n/* MODERATION:END */\n')
 
-    def test_parses_the_three_arrays(self):
+    def test_parses_the_four_arrays(self):
         self.assertEqual(read_word_lists("x\n" + self.BLOCK + "y"),
-                         {"blocked": ["a b", "c"], "flagged": ["d"], "commercial": ["e"]})
+                         {"blocked": ["a b", "c"], "flagged": ["d"], "commercial": ["e"], "allowed": ["f"]})
 
     def test_fails_loudly(self):
         bad = {
@@ -91,8 +92,8 @@ class WordListParserTests(unittest.TestCase):
             "empty list": self.BLOCK.replace('["e"]', "[]"),
             "not strings": self.BLOCK.replace('["e"]', "[1]"),
             "empty string": self.BLOCK.replace('["e"]', '[""]'),
-            "list outside the block": self.BLOCK.replace('const COMMERCIAL_TERMS = ["e"];\n/* MODERATION:END */',
-                                                         '/* MODERATION:END */\nconst COMMERCIAL_TERMS = ["e"];'),
+            "list outside the block": self.BLOCK.replace('export const ALLOWED_SPELLINGS = ["f"];\n/* MODERATION:END */',
+                                                         '/* MODERATION:END */\nexport const ALLOWED_SPELLINGS = ["f"];'),
         }
         for name, text in bad.items():
             with self.assertRaises(WordListError, msg=name):
@@ -128,14 +129,21 @@ class RealListTests(unittest.TestCase):
             self.assertEqual(len(set(terms)), len(terms), f"{key} has duplicates")
             for t in terms:
                 self.assertEqual(t, t.lower(), t)
-                self.assertEqual(" ".join(tokens(t)), t, f"{key}: {t!r} is not in normal form")
+                if key != "allowed":  # allowed spellings are compared before collapsing
+                    self.assertEqual(" ".join(tokens(t)), t, f"{key}: {t!r} is not in normal form")
         self.assertTrue(40 <= len(self.lists["commercial"]) <= 60)
         self.assertFalse(set(self.lists["blocked"]) & set(self.lists["flagged"]), "a term is in one tier only")
+
+    def test_allowed_spellings_are_plain_words_that_would_otherwise_match(self):
+        for word in self.lists["allowed"]:
+            self.assertEqual(tokens(word, self.words.allowed), [""], word)
+            toks = tokens(word)
+            self.assertTrue(self.words.blocked.find(toks) or self.words.flagged.find(toks), f"{word} needs no exception")
 
     def test_ordinary_titles_and_descriptions_raise_nothing(self):
         self.assertGreaterEqual(len(CASES["innocent"]), 30)
         for text in CASES["innocent"]:
-            toks = tokens(text)
+            toks = tokens(text, self.words.allowed)
             for tier in ("blocked", "flagged", "commercial"):
                 self.assertIsNone(getattr(self.words, tier).find(toks), f"{tier}: {text}")
 

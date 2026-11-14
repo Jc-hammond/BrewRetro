@@ -1,5 +1,5 @@
 {
-  "about": "Shared moderation cases. tests/worker/moderation.test.js runs them against site/_worker.js and tests/test_moderation.py against tools/moderation.py, so the two copies cannot drift. The lists are innocent placeholders injected for the test, already in the matcher's normal form (\"aple\" is how \"apple\" is stored). Expected tokens and terms are what both matchers must produce.",
+  "about": "Shared moderation cases. tests/worker/moderation.test.js runs them against site/_worker.js and tests/test_moderation.py against tools/moderation.py, so the two copies cannot drift. The lists are innocent placeholders injected for the test, already in the matcher's normal form (\"aple\" is how \"apple\" is stored). Expected tokens and terms are what both matchers must produce. The match cases are tokenised with lists.allowed: \"bery\" is how the blocked \"berry\" is stored, and also an allowed spelling, so only the plain word \"bery\" passes.",
   "notes": {
     "email": "Looks like it contains an email address.",
     "phone": "Looks like it contains a phone number.",
@@ -8,9 +8,10 @@
     "shortener": "The link goes through a link shortener, so its real destination is hidden."
   },
   "lists": {
-    "blocked": ["grape", "aple", "plum", "kiwi bird", "melon pie"],
+    "blocked": ["grape", "aple", "plum", "kiwi bird", "melon pie", "bery"],
     "flagged": ["turnip", "radish"],
-    "commercial": ["zorbo", "mega quest"]
+    "commercial": ["zorbo", "mega quest"],
+    "allowed": ["bery"]
   },
   "tokens": [
     {"text": "", "tokens": []},
@@ -66,7 +67,18 @@
     {"text": "MEGA QUEST II", "blocked": null, "flagged": null, "commercial": "mega quest"},
     {"text": "Megaquest", "blocked": null, "flagged": null, "commercial": null},
     {"text": "mega", "blocked": null, "flagged": null, "commercial": null},
-    {"text": "turnip and grape", "blocked": "grape", "flagged": "turnip", "commercial": null}
+    {"text": "turnip and grape", "blocked": "grape", "flagged": "turnip", "commercial": null},
+    {"text": "Bery Bay", "blocked": null, "flagged": null, "commercial": null},
+    {"text": "BERY", "blocked": null, "flagged": null, "commercial": null},
+    {"text": "B\u00e9ry's", "blocked": null, "flagged": null, "commercial": null},
+    {"text": "berry", "blocked": "bery", "flagged": null, "commercial": null},
+    {"text": "berys", "blocked": "bery", "flagged": null, "commercial": null},
+    {"text": "b3ry", "blocked": "bery", "flagged": null, "commercial": null},
+    {"text": "b e r y", "blocked": "bery", "flagged": null, "commercial": null},
+    {"text": "b.e.r.y", "blocked": "bery", "flagged": null, "commercial": null},
+    {"text": "kiwi bery bird", "blocked": null, "flagged": null, "commercial": null},
+    {"text": "bery kiwi bird", "blocked": "kiwi bird", "flagged": null, "commercial": null},
+    {"text": "bery and grape", "blocked": "grape", "flagged": null, "commercial": null}
   ],
   "hidden": [
     {"text": "plain text", "hidden": false},
@@ -114,6 +126,7 @@
     "Meteor Mayhem",
     "Cargo Crush: stack the crates before the ship sails!",
     "Scunthorpe Night Bus",
+    "Niger River Run: paddle from Niamey to the delta.",
     "A Penistone ghost story in four chapters.",
     "Essex Express: race across Sussex and Middlesex.",
     "Assassin's Classroom",

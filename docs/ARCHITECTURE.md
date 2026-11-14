@@ -139,6 +139,10 @@ letter collapsed ("cooool" → "col"). A term matches whole tokens only, optiona
 (`s es ed er ers ing`, compared after collapsing); multi-word terms match consecutive tokens. The
 lists are stored already in that normal form, so `"rapper"` and `"rape"`+`er` collapse to the same
 token, which is why some severe words sit in the flag tier.
+Collapsing also makes a few ordinary words equal a term. `ALLOWED_SPELLINGS` (in the same block)
+names the ones kept: a word written plainly, with no look-alikes and not spelled out letter by
+letter, in exactly one of those spellings matches nothing ("Niger" passes); any other way of
+writing it is still matched.
 
 **Reports**: body over 2 KB (by `Content-Length` or by the bytes read) → 413 `too_large`; wrong
 content type, not a JSON object, or an unknown field → 400 `invalid_field`; `SUBMISSIONS` unbound →
@@ -242,7 +246,7 @@ sits in a named constant block that points at the others; change them together.
 | Voter id format | `tools/rules.py`, `site/_worker.js`, `site/assets/js/contract.js`, `site/play/config.js` |
 | Rate limits, queue size, body limits, admin token length | `tools/rules.py`, `site/_worker.js` |
 | Stats SQL | `site/_worker.js` only (read by `tools/statsdb.py`) |
-| Moderation word lists (blocked, flagged, commercial) | `site/_worker.js` only, between `/* MODERATION:BEGIN */` and `/* MODERATION:END */` (read by `tools/moderation.py`); never in browser code |
+| Moderation word lists (blocked, flagged, commercial, allowed spellings) | `site/_worker.js` only, between `/* MODERATION:BEGIN */` and `/* MODERATION:END */` (read by `tools/moderation.py`); never in browser code |
 | Word matcher, invisible-character rule, flag notes | `site/_worker.js` ("Moderation" section), `tools/moderation.py`; both run `tests/moderation-cases.json`. The invisible-character and https rules are also mirrored in the upload page |
 | Look-alikes, suffixes, link shorteners, report and ban limits | `site/_worker.js` (constants), `tools/rules.py` |
 

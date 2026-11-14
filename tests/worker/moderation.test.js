@@ -12,6 +12,7 @@ export default function register({
   const LISTS = CASES.lists;
   const WORDS = W.buildWordFilter(LISTS);
   const REAL = { blocked: W.BLOCKED_TERMS, flagged: W.FLAGGED_TERMS, commercial: W.COMMERCIAL_TERMS };
+  const REAL_WORDS = W.buildWordFilter({ ...REAL, allowed: W.ALLOWED_SPELLINGS });
   const cp = (...points) => String.fromCodePoint(...points);
   const ZWJ = cp(0x200D);
 
@@ -21,9 +22,9 @@ export default function register({
     for (const c of CASES.tokens) eq(W.moderationTokens(c.text), c.tokens, JSON.stringify(c.text));
   });
 
-  test('parity cases: blocked / flagged / commercial matching (whole tokens, suffixes, look-alikes, spacing)', () => {
+  test('parity cases: blocked / flagged / commercial matching (whole tokens, suffixes, look-alikes, spacing, allowed spellings)', () => {
     for (const c of CASES.match) {
-      const tokens = W.moderationTokens(c.text);
+      const tokens = W.moderationTokens(c.text, WORDS.allowed);
       eq({ blocked: WORDS.blocked.find(tokens), flagged: WORDS.flagged.find(tokens), commercial: WORDS.commercial.find(tokens) },
         { blocked: c.blocked, flagged: c.flagged, commercial: c.commercial }, c.text);
     }
@@ -64,14 +65,22 @@ export default function register({
     for (const t of REAL.flagged) assert(!blocked.has(t), 'a term is in one tier only: ' + t);
   });
 
+  test('real word lists: each allowed spelling is a plain word that would otherwise be blocked or flagged', () => {
+    assert(W.ALLOWED_SPELLINGS.length > 0);
+    for (const word of W.ALLOWED_SPELLINGS) {
+      eq(W.moderationTokens(word, REAL_WORDS.allowed), [''], `${word}: allowed when written plainly`);
+      const tokens = W.moderationTokens(word);
+      assert(REAL_WORDS.blocked.find(tokens) !== null || REAL_WORDS.flagged.find(tokens) !== null, `${word}: needs the exception`);
+      const title = word[0].toUpperCase() + word.slice(1);
+      eq(W.validateMeta(goodMeta({ title: `${title} River Run`, description: `Paddle down the ${title}.` })).flags, [], word);
+    }
+  });
+
   test('real word lists: 50 ordinary titles and descriptions raise no block and no flag', () => {
     assert(CASES.innocent.length >= 30);
     for (const text of CASES.innocent) {
-      const tokens = W.moderationTokens(text);
-      for (const tier of ['blocked', 'flagged', 'commercial']) {
-        const real = W.buildWordFilter(REAL)[tier].find(tokens);
-        eq(real, null, `${tier}: ${text}`);
-      }
+      const tokens = W.moderationTokens(text, REAL_WORDS.allowed);
+      for (const tier of ['blocked', 'flagged', 'commercial']) eq(REAL_WORDS[tier].find(tokens), null, `${tier}: ${text}`);
       const out = W.validateMeta(goodMeta({ title: text.slice(0, 60), description: text, concept: text }));
       eq(out.flags, [], 'no flags through validateMeta: ' + text);
     }

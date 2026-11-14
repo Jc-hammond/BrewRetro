@@ -5,28 +5,33 @@ The word lists are not copied: they are read from the block between the lines
 production filter with the same words. Everything else here must behave exactly like the worker;
 tests/moderation-cases.json is run against both copies so they cannot drift.
 
-    lists = load_word_lists(WORKER_PATH)       # {"blocked": [...], "flagged": [...], "commercial": [...]}
+    lists = load_word_lists(WORKER_PATH)       # {"blocked": [...], "flagged": [...], "commercial": [...], "allowed": [...]}
     words = WordFilter(**lists)
-    words.blocked.find(tokens("some text"))   # the matched term, or None
+    words.blocked.find(tokens("some text", words.allowed))   # the matched term, or None
 
 Matching: normalise a copy of the text (NFKD, drop combining marks, lowercase, map look-alikes),
 split it into letter-only tokens, join runs of single-letter tokens ("f u n" -> "fun"), collapse
 runs of the same letter, then compare whole tokens with the terms (each optionally followed by
 one of the suffixes). A `!` counts as an `i` only when a letter follows it, so the `!` that ends
 a sentence stays punctuation.
+
+Collapsing makes some ordinary words equal a term. A word written plainly (no look-alikes, not
+spelled out letter by letter) as one of the `allowed` spellings matches nothing; any other way of
+writing it is still matched.
 """
 
 import json
 import re
 import unicodedata
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import AbstractSet, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from urllib.parse import urlsplit
 
 from rules import LINK_SHORTENERS, LOOKALIKES, MATCH_SUFFIXES
 
 BEGIN = "/* MODERATION:BEGIN */"
 END = "/* MODERATION:END */"
-LIST_NAMES = (("blocked", "BLOCKED_TERMS"), ("flagged", "FLAGGED_TERMS"), ("commercial", "COMMERCIAL_TERMS"))
+LIST_NAMES = (("blocked", "BLOCKED_TERMS"), ("flagged", "FLAGGED_TERMS"), ("commercial", "COMMERCIAL_TERMS"),
+              ("allowed", "ALLOWED_SPELLINGS"))
 
 
 class WordListError(Exception):
@@ -36,7 +41,7 @@ class WordListError(Exception):
 # --- the word lists, read from site/_worker.js --------------------------------------------
 
 def read_word_lists(worker_text: str) -> Dict[str, List[str]]:
-    """Parse the three arrays out of the marked block. Raises WordListError on any problem."""
+    """Parse the four arrays out of the marked block. Raises WordListError on any problem."""
     lines = worker_text.splitlines()
     starts = [i for i, line in enumerate(lines) if line.strip() == BEGIN]
     ends = [i for i, line in enumerate(lines) if line.strip() == END]
@@ -78,12 +83,24 @@ def collapse(token: str) -> str:
     return "".join(out)
 
 
-def tokens(text: str) -> List[str]:
-    """The comparable tokens of a text, as defined in the module docstring."""
+def tokens(text: str, allowed: AbstractSet[str] = frozenset()) -> List[str]:
+    """The comparable tokens of a text, as defined in the module docstring. A word written plainly
+    as one of the `allowed` spellings leaves an empty token: it matches no term, and still keeps
+    its neighbours apart."""
     folded = "".join(ch for ch in unicodedata.normalize("NFKD", text)
                      if not unicodedata.category(ch).startswith("M")).lower()
     raw: List[str] = []
     cur: List[str] = []
+    plain = True  # no look-alike has been mapped into `cur`
+
+    def end_token() -> None:
+        nonlocal plain
+        if cur:
+            word = "".join(cur)
+            raw.append("" if plain and word in allowed else word)
+            cur.clear()
+        plain = True
+
     i, n = 0, len(folded)
     while i < n:
         ch = folded[i]
@@ -95,20 +112,20 @@ def tokens(text: str) -> List[str]:
             letter_next = bool(nxt) and (_is_letter(nxt) or (nxt in LOOKALIKES and nxt != "!"))
             if letter_next:
                 cur.extend("i" * (j - i))
-            elif cur:
-                raw.append("".join(cur))
-                cur = []
+                plain = False
+            else:
+                end_token()
             i = j
             continue
-        ch = LOOKALIKES.get(ch, ch)
-        if _is_letter(ch):
-            cur.append(ch)
-        elif cur:
-            raw.append("".join(cur))
-            cur = []
+        mapped = LOOKALIKES.get(ch, ch)
+        if _is_letter(mapped):
+            cur.append(mapped)
+            if mapped != ch:
+                plain = False
+        else:
+            end_token()
         i += 1
-    if cur:
-        raw.append("".join(cur))
+    end_token()
 
     joined: List[str] = []
     run = ""
@@ -157,12 +174,14 @@ class Matcher:
 
 
 class WordFilter:
-    """The three matchers, built once."""
+    """The three matchers, built once, and the allowed spellings to tokenise screened text with."""
 
-    def __init__(self, blocked: Iterable[str], flagged: Iterable[str], commercial: Iterable[str]) -> None:
+    def __init__(self, blocked: Iterable[str], flagged: Iterable[str], commercial: Iterable[str],
+                 allowed: Iterable[str] = ()) -> None:
         self.blocked = Matcher(blocked)
         self.flagged = Matcher(flagged)
         self.commercial = Matcher(commercial)
+        self.allowed = frozenset(allowed)
 
     @classmethod
     def from_worker(cls, worker_path: str) -> "WordFilter":
