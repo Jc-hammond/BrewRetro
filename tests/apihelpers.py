@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from helpers import TempDirTestCase, make_entry, make_png, make_rom, write_site
 
 import serve
+from rules import is_valid_id
 
 TOKEN = "test-admin-token-0123456789"
 
@@ -119,4 +120,4 @@ class ApiServerCase(TempDirTestCase):
     def pending_ids(self) -> List[str]:
         if not os.path.isdir(self.pending):
             return []
-        return sorted(n for n in os.listdir(self.pending) if not n.startswith("."))
+        return sorted(n for n in os.listdir(self.pending) if is_valid_id(n))  # not bans.json, reports/

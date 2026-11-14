@@ -6,7 +6,7 @@
  * @param {{romUrl: string, pageUrl: string}} urls  absolute URLs
  */
 export function installPrompt(game, { romUrl, pageUrl }) {
-  let provenance = 'This is an original homebrew Game Boy Color game shared by its creator on Chromatic Hub';
+  let provenance = 'This is an original homebrew Game Boy Color game shared by its creator on Brew Retro';
   if (game.license) provenance += `, released under the ${game.license} license`;
   if (game.sourceUrl) provenance += `; source: ${game.sourceUrl}`;
   provenance += '. It is not a commercial game.';
@@ -60,5 +60,5 @@ function escapeAttr(s) {
 
 /** The embed snippet from SPEC.md ("Player contract"). */
 export function embedSnippet(game, playerUrl) {
-  return `<iframe src="${escapeAttr(playerUrl)}" width="480" height="432" style="border:0" allow="fullscreen; gamepad; autoplay" title="${escapeAttr(game.title)} on Chromatic Hub"></iframe>`;
+  return `<iframe src="${escapeAttr(playerUrl)}" width="480" height="432" style="border:0" allow="fullscreen; gamepad; autoplay" title="${escapeAttr(game.title)} on Brew Retro"></iframe>`;
 }

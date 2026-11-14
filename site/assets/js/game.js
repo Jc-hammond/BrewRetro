@@ -66,7 +66,7 @@ function setMeta(title, description) {
 
 /** Replace the page with an LCD readout: no game chosen, not found, or the catalog failed. */
 function showMessage(code, title, text, { retry } = {}) {
-  setMeta(`${title} — Chromatic Hub`, text);
+  setMeta(`${title} — Brew Retro`, text);
   const buttons = el('div', { class: 'actions' }, el('a', { class: 'btn btn-primary', href: 'index.html' }, 'Browse the library'));
   if (retry) {
     const btn = el('button', { type: 'button', class: 'btn' }, 'Try again');
@@ -213,7 +213,7 @@ function actions(game, { pageUrl, romUrl, playerUrl }, { status, reveal, say, of
     const shareBtn = button('Share…', IC.share);
     shareBtn.addEventListener('click', async () => {
       try {
-        await navigator.share({ title: `${game.title} on Chromatic Hub`, text: game.description, url: pageUrl });
+        await navigator.share({ title: `${game.title} on Brew Retro`, text: game.description, url: pageUrl });
       } catch (err) {
         if (err && err.name !== 'AbortError') say('Sharing didn’t work here. Use Copy link instead.');
       }
@@ -296,8 +296,8 @@ function render(game) {
   const playerUrl = absUrl(playerHref(game.slug));
 
   setMeta(
-    `${game.title} by ${game.creator.name} — Chromatic Hub`,
-    game.description || `${game.title}, a homebrew Game Boy Color game on Chromatic Hub.`,
+    `${game.title} by ${game.creator.name} — Brew Retro`,
+    game.description || `${game.title}, a homebrew Game Boy Color game on Brew Retro.`,
   );
   if (iframe) iframe.title = `${game.title} — playable in your browser`;
 

@@ -1,28 +1,30 @@
 #!/usr/bin/env python3
-"""Remove a game from the Chromatic Hub catalog.
+"""Remove a game from the Brew Retro catalog.
 
     python3 tools/remove_game.py star-hopper --dry-run
     python3 tools/remove_game.py star-hopper --yes
 
 Removes the entry from site/games.json (other entries are left byte-for-byte as they were) and
 deletes the folder site/games/<slug>/. Without --yes it asks for confirmation when run in a
-terminal and refuses otherwise.
+terminal and refuses otherwise. Afterwards it prints the review.py command that bans the ROM's
+SHA-256, so the game cannot simply be submitted again (it does not contact the server itself).
 """
 
 import argparse
 import os
+import shlex
 import shutil
 import sys
 from typing import List, Optional
 
 from catalog import CatalogError, catalog_path, find_index, load_games, read_catalog_text, remove_entry
 from files import DEFAULT_SITE_DIR, atomic_write_text
-from rules import SLUG_RE
+from rules import SHA256_RE, SLUG_RE
 
 
 def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Remove a game from the Chromatic Hub catalog: its entry in site/games.json and "
+        description="Remove a game from the Brew Retro catalog: its entry in site/games.json and "
         "its site/games/<slug>/ folder.",
     )
     parser.add_argument("slug", help="slug of the game to remove, e.g. star-hopper")
@@ -86,6 +88,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"Error while removing: {e}", file=sys.stderr)
         return 1
     print("Done.")
+    rom = games[index].get("rom")
+    sha = rom.get("sha256") if isinstance(rom, dict) else None
+    if isinstance(sha, str) and SHA256_RE.match(sha):
+        reason = shlex.quote(f"Removed {slug} from the library")
+        print("To stop the same ROM being submitted again, ban it on the live site:")
+        print(f"  python3 tools/review.py ban {sha} --reason {reason}")
     return 0
 
 

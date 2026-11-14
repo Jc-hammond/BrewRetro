@@ -26,7 +26,7 @@ class ReviewTests(ApiServerCase):
         self.assertEqual(status, 201, data)
         self.id = data["id"]
         self.catalog = os.path.join(self.site, "games.json")
-        env = {"CHROMATIC_HUB_ADMIN_TOKEN": TOKEN, "CHROMATIC_HUB_URL": self.base}
+        env = {"BREW_RETRO_ADMIN_TOKEN": TOKEN, "BREW_RETRO_URL": self.base}
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -102,7 +102,7 @@ class ReviewTests(ApiServerCase):
         r = validate.validate_catalog(self.site)
         self.assertTrue(r["ok"], validate.format_report(r))
         for line in ("Deleted the remote submission", "tools/serve.py", "tools/package.py",
-                     "chromatic-hub-site.zip"):
+                     "brew-retro-site.zip"):
             self.assertIn(line, out)
         self.assertNotIn(TOKEN, out + err)
         # the private contact email never lands in site/
@@ -190,6 +190,105 @@ class ReviewTests(ApiServerCase):
         self.assertEqual(code, 1)
         self.assertIn("404", err)
 
+    def test_list_shows_the_flag_count(self):
+        self.submit(meta=good_meta(title="Flagged One", description="Write to me at ada@example.com."),
+                    rom=make_rom(seed=2002))
+        code, out, err = self.review("list")
+        self.assertEqual(code, 0, err)
+        lines = out.splitlines()
+        self.assertIn("FLAGS", lines[0])
+        flagged = next(line for line in lines if "Flagged One" in line)
+        self.assertRegex(flagged, r"KB\s+1\s+Flagged One")
+        self.assertRegex(next(line for line in lines if "Star Hopper" in line), r"KB\s+-\s+Star Hopper")
+        self.assertIn("2 pending submissions (1 flagged for a closer look", out)
+
+    def test_show_prints_flags_and_the_checklist(self):
+        code, out, _ = self.review("show", self.id)
+        self.assertIn("flags  none", out)
+        self.assertIn("[ ] Play it", out)
+        self.assertIn("[ ] It is the uploader's own work", out)
+        s, _, data = self.submit(meta=good_meta(description="Call 0161 496 0000 now.", sourceUrl="https://bit.ly/x"),
+                                 rom=make_rom(seed=2003))
+        code, out, err = self.review("show", data["id"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("2 flags", out)
+        self.assertIn("contact_info in description: Looks like it contains a phone number.", out)
+        self.assertIn("link in sourceUrl: The link goes through a link shortener", out)
+
+    def test_reject_with_ban(self):
+        code, _, err = self.review("reject", self.id, "--yes", "--reason", "Stolen")
+        self.assertEqual(code, 1)
+        self.assertIn("only goes with --ban", err)
+        self.assertEqual(self.pending_ids(), [self.id])
+        sha = hashlib.sha256(self.rom).hexdigest()
+        code, out, err = self.review("reject", self.id, "--yes", "--ban", "--reason", "Stolen art")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"Banned ROM {sha}.", out)
+        self.assertEqual(self.pending_ids(), [])
+        self.assertEqual(self.api.bans.all()[sha]["reason"], "Stolen art")
+        status, _, data = self.submit(rom=self.rom)
+        self.assertEqual((status, data["error"]["code"]), (403, "rom_banned"))
+        self.assertNotIn(TOKEN, out + err)
+
+    def test_bans_ban_unban(self):
+        code, out, _ = self.review("bans")
+        self.assertEqual((code, out.strip()), (0, "No banned ROMs."))
+        for bad in ("abc", "g" * 64):
+            with mock.patch.object(review.AdminClient, "request", side_effect=AssertionError("no request")):
+                code, _, err = self.review("ban", bad)
+            self.assertEqual(code, 1)
+            self.assertIn("not a SHA-256", err)
+        sha = "AB" * 32
+        code, out, err = self.review("ban", sha, "--reason", "Removed from the library")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"Banned ROM {sha.lower()}", out)
+        code, out, _ = self.review("bans")
+        self.assertIn(sha.lower(), out)
+        self.assertIn("Removed from the library", out)
+        self.assertIn("1 banned ROM.", out)
+        code, _, err = self.review("unban", sha)
+        self.assertEqual(code, 1)
+        self.assertIn("--yes", err)
+        code, out, err = self.review("unban", sha, "--yes")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.api.bans.all(), {})
+        code, _, err = self.review("unban", sha, "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn("404", err)
+        self.assertNotIn(TOKEN, out + err)
+
+    def test_reports_report_dismiss(self):
+        code, out, _ = self.review("reports")
+        self.assertEqual((code, out.strip()), (0, "No open reports."))
+        body = json.dumps({"slug": "old-game", "reason": "not_original", "details": "This is from another game.\nSee the title screen.",
+                           "contactEmail": "reporter@example.com"}).encode()
+        status, _, data = self.call("POST", "/api/reports", token=None, body=body,
+                                    headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 201, data)
+        rep_id = data["id"]
+        code, out, err = self.review("reports")
+        self.assertEqual(code, 0, err)
+        self.assertIn(rep_id, out)
+        self.assertIn("old-game", out)
+        self.assertIn("not_original", out)
+        self.assertNotIn("reporter@example.com", out)
+        self.assertIn("1 open report.", out)
+        code, out, err = self.review("report", rep_id)
+        self.assertEqual(code, 0, err)
+        self.assertIn("reporter@example.com  (private: never publish)", out)
+        self.assertIn("This is from another game.\n" + " " * 11 + "See the title screen.", out)
+        code, _, err = self.review("report", "nope")
+        self.assertEqual(code, 1)
+        self.assertIn("not a report id", err)
+        code, _, err = self.review("dismiss", rep_id)
+        self.assertEqual(code, 1)
+        self.assertIn("--yes", err)
+        code, out, err = self.review("dismiss", rep_id, "--yes")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"Dismissed and deleted report {rep_id}.", out)
+        self.assertEqual(self.review("reports")[1].strip(), "No open reports.")
+        self.assertNotIn(TOKEN, out + err)
+
     def test_bad_ids_are_refused_before_any_request(self):
         for bad in ("../x", "ABCDEF-01234567", "abcdef-01234567/rom"):
             with mock.patch.object(review.AdminClient, "request", side_effect=AssertionError("no request")):
@@ -198,13 +297,13 @@ class ReviewTests(ApiServerCase):
             self.assertIn("not a submission id", err)
 
     def test_bad_and_missing_token(self):
-        with mock.patch.dict(os.environ, {"CHROMATIC_HUB_ADMIN_TOKEN": "wrong-token-but-long-enough"}):
+        with mock.patch.dict(os.environ, {"BREW_RETRO_ADMIN_TOKEN": "wrong-token-but-long-enough"}):
             code, out, err = self.review("list")
         self.assertEqual(code, 1)
         self.assertIn("401", err)
-        self.assertIn("CHROMATIC_HUB_ADMIN_TOKEN", err)
+        self.assertIn("BREW_RETRO_ADMIN_TOKEN", err)
         self.assertNotIn("wrong-token-but-long-enough", out + err)
-        with mock.patch.dict(os.environ, {"CHROMATIC_HUB_ADMIN_TOKEN": ""}):
+        with mock.patch.dict(os.environ, {"BREW_RETRO_ADMIN_TOKEN": ""}):
             code, _, err = self.review("list")
         self.assertEqual(code, 1)
         self.assertIn("Set the admin token", err)
@@ -243,7 +342,7 @@ class ReviewTests(ApiServerCase):
 
         with mock.patch("review.urllib.request.OpenerDirector.open", spy):
             self.assertEqual(self.review("list")[0], 0)
-        self.assertTrue(seen["ua"].startswith("ChromaticHub-review/"))
+        self.assertTrue(seen["ua"].startswith("BrewRetro-review/"))
         self.assertEqual(seen["timeout"], review.DEFAULT_TIMEOUT)
 
     def test_https_rule(self):
@@ -254,12 +353,12 @@ class ReviewTests(ApiServerCase):
                     code, _, err = self.review("--url", url, "list")
                 self.assertEqual(code, 1)
                 self.assertIn("https", err)
-        for url in ("https://chromatic-hub.pages.dev", "http://localhost:8113", "http://127.0.0.1:8113/"):
+        for url in ("https://brew-retro.pages.dev", "http://localhost:8113", "http://127.0.0.1:8113/"):
             self.assertTrue(review.check_base_url(url).startswith(url.rstrip("/")))
-        with mock.patch.dict(os.environ, {"CHROMATIC_HUB_URL": ""}):
+        with mock.patch.dict(os.environ, {"BREW_RETRO_URL": ""}):
             code, _, err = self.review("list")
         self.assertEqual(code, 1)
-        self.assertIn("CHROMATIC_HUB_URL", err)
+        self.assertIn("BREW_RETRO_URL", err)
 
     def test_redirects_are_not_followed(self):
         class Redirect(http.server.BaseHTTPRequestHandler):

@@ -1,4 +1,4 @@
-# Chromatic Hub architecture
+# Brew Retro architecture
 
 How the system works today. The code is the source of truth; this file says where to look.
 The three build briefs in [`specs/`](specs/) are history and may be out of date.
@@ -16,7 +16,7 @@ The three build briefs in [`specs/`](specs/) are history and may be out of date.
 | `tools/` | The owner's command-line tools: Python 3.9, standard library only. |
 | `tests/` | Python `unittest` tests for the tools, and `tests/worker/`, browser tests for `_worker.js`. |
 | `docs/` | This file and the historical build briefs. |
-| `.local/` | Local development data, created on demand and git-ignored: pending submissions and the stats database. |
+| `.local/` | Local development data, created on demand and git-ignored: pending submissions, ROM bans, reports and the stats database. |
 
 ## Request flow
 
@@ -29,7 +29,9 @@ Every request reaches `_worker.js` (`export default { fetch }` → `handle()`). 
 `/api/` go to `env.ASSETS.fetch(request)` unchanged, except that 200/206/304 answers for
 `/vendor/` and `/games/` get `Cache-Control: public, max-age=86400`; `games.json` and the HTML
 keep Cloudflare's defaults so a deploy shows up at once. `/_worker.js` itself is answered with a
-plain 404. All site URLs are relative, so the static part also works from a sub-path.
+plain 404. All site URLs are relative, so the static part also works from a sub-path. The one exception is
+`404.html`, which is served at any depth: its links default to the site root, and a small script
+re-points them when the site lives under a sub-path.
 
 The pages fetch `games.json` once, render the library or a game page, fetch `api/stats` without
 blocking, and embed the player in an iframe. The player fetches `../games.json` and the ROM, runs
@@ -89,11 +91,18 @@ single field is at fault.
 | Method and path | Auth | Purpose |
 |---|---|---|
 | `POST /api/submissions` | none | Submit a game: multipart `rom` (file), `cover` (file), `meta` (JSON text), `website` (honeypot). `201 { "id" }`. |
-| `GET /api/admin/submissions` | admin | Pending summaries `{ submissions: [{ id, title, creatorName, receivedAt, sizeBytes, sha256 }] }`, oldest first. |
+| `POST /api/reports` | none | Report a live game: JSON `{ slug, reason, details?, contactEmail?, website }`. `201 { "id" }`. |
+| `GET /api/admin/submissions` | admin | Pending summaries `{ submissions: [{ id, title, creatorName, receivedAt, sizeBytes, sha256, flags }] }` (`flags` is a count), oldest first. |
 | `GET /api/admin/submissions/<id>` | admin | The full stored record (includes the private contact email). |
 | `GET /api/admin/submissions/<id>/rom` | admin | ROM bytes, `application/octet-stream`, `attachment; filename="<id>.gbc"`. |
 | `GET /api/admin/submissions/<id>/cover` | admin | Cover bytes, `image/png`. |
 | `DELETE /api/admin/submissions/<id>` | admin | Remove a submission and its keys. `200 { "deleted": true }`. |
+| `GET /api/admin/bans` | admin | `{ bans: [{ sha256, at, reason }] }` (`reason` null when none), oldest first. |
+| `POST /api/admin/bans` | admin | JSON `{ sha256, reason? }` (reason at most 200 characters) → `{ "banned": true }`; banning again overwrites. |
+| `DELETE /api/admin/bans/<sha256>` | admin | Lift a ban → `{ "deleted": true }`; 404 when absent. |
+| `GET /api/admin/reports` | admin | `{ reports: [{ id, slug, reason, receivedAt }] }`, oldest first, from KV metadata. |
+| `GET /api/admin/reports/<id>` | admin | The full report (includes the private contact email). |
+| `DELETE /api/admin/reports/<id>` | admin | Dismiss a report → `{ "deleted": true }`. |
 | `GET /api/stats` | none | `{ games: { <slug>: { plays, plays7d, likes } }, generatedAt }`, `Cache-Control: public, max-age=60`, cached in the Workers cache keyed without the query string. Games with no activity are absent. |
 | `POST /api/plays` | none | `{ slug, voter }` → `{ counted }`: at most one play per voter per game per UTC day. |
 | `POST /api/likes` | none | `{ slug, voter, liked }` → `{ liked, likes }`: idempotent. |
@@ -104,11 +113,42 @@ Unexpected failures: 500 `internal` with a generic message (details go to the lo
 **Submissions**, checked in this order: `Content-Length` missing or over 3 MiB → 413 `too_large`
 (body not read); `SUBMISSIONS` unbound → 503 `storage_unavailable`; 5 accepted submissions per
 client per UTC day → 429 `rate_limited`; unparsable multipart → 400 `invalid_field`; honeypot
-filled → a fake 201 (nothing stored or counted); `meta` fields → 400 `invalid_field` with the
-field; ROM → 400 `invalid_rom`; cover → 400 `invalid_cover`; ROM already pending or in the live
+filled → a fake 201 (nothing stored or counted); `meta` fields, one at a time in form order, each
+with the text rules below → 400 `invalid_field` or `content_rejected` with the field; ROM → 400
+`invalid_rom`; a blocked word in the ROM's header title → 400 `content_rejected`, field `rom`; ROM
+SHA-256 banned → 403 `rom_banned`; cover → 400 `invalid_cover`; ROM already pending or in the live
 catalog → 409 `duplicate`; 100 pending → 503 `queue_full`. Then it stores, counts the client,
 and when `DISCORD_WEBHOOK_URL` is set posts a one-line announcement (no email, mentions
 suppressed) in `ctx.waitUntil`. Ids are `<Date.now() in base 36>-<8 random hex>`.
+
+**Text rules** (`title`, `description`, `creatorName`, `license`, `concept`, after NFC and
+trimming): invisible or deceptive characters (`\p{Cf}` except U+200D right after an
+`\p{Extended_Pictographic}` character, `\p{Co}`, three combining marks in a row) → 400
+`invalid_field`; `creatorUrl` and `sourceUrl` must be `https:` without credentials → 400
+`invalid_field`; a blocked term → 400 `content_rejected` with the field and a fixed message that
+never repeats the text. Accepted submissions may carry `flags` (see the record below): `language`
+(a flag-tier term in any text field or the ROM title), `commercial_title` (title or ROM title),
+`contact_info` (an email address or 9+ digit phone number in `description` or `concept`), `link`
+(a host that is an IP address, punycode or non-ASCII, or a known link shortener).
+
+**Word matching** (blocked, flagged and commercial lists alike): a copy of the text is NFKD-
+normalised, combining marks are dropped, it is lowercased and look-alikes are mapped
+(`0→o 1→i 3→e 4→a 5→s 7→t @→a $→s`, and `!→i` only when a letter or look-alike follows it), then split into
+letter-only tokens; runs of single-letter tokens are joined ("f u n" → "fun") and runs of the same
+letter collapsed ("cooool" → "col"). A term matches whole tokens only, optionally with one suffix
+(`s es ed er ers ing`, compared after collapsing); multi-word terms match consecutive tokens. The
+lists are stored already in that normal form, so `"rapper"` and `"rape"`+`er` collapse to the same
+token, which is why some severe words sit in the flag tier.
+
+**Reports**: body over 2 KB (by `Content-Length` or by the bytes read) → 413 `too_large`; wrong
+content type, not a JSON object, or an unknown field → 400 `invalid_field`; `SUBMISSIONS` unbound →
+503 `storage_unavailable`; 5 stored reports per client per UTC day → 429 `rate_limited`; `website`
+non-empty → a fake 201; then `slug` (required text; wrong shape → 404 `unknown_game`), `reason`
+(`broken`, `not_original`, `offensive`, `other`), `details` (0–500 characters, at least 10 unless
+`broken`, the invisible-character rule but not the word lists), `contactEmail` (optional, as for
+submissions) → 400 `invalid_field`; a slug not in `games.json` → 404 `unknown_game`; 200 open
+reports → 503 `queue_full`. The Discord line is `New Brew Retro report: <slug> (<reason>), id
+<id>`: never the details or the email.
 
 **Admin** routes need `Authorization: Bearer <ADMIN_TOKEN>`, compared in constant time. With no
 token configured, or one under 16 characters: 503 `admin_disabled`. Wrong or missing token: 401
@@ -127,15 +167,19 @@ site is unaffected. Clients are identified only by SHA-256 of IP address + UTC d
 
 | Key | Value |
 |---|---|
-| `sub:<id>` | Record JSON; KV metadata holds the list summary `{ title, creatorName, receivedAt, sizeBytes, sha256 }`. Written last. |
+| `sub:<id>` | Record JSON; KV metadata holds the list summary `{ title, creatorName, receivedAt, sizeBytes, sha256, flags }` (`flags` a count). Written last. |
 | `rom:<id>`, `cover:<id>` | ROM and cover bytes. |
 | `sha:<sha256>` | `<id>`: the pending-duplicate index. |
+| `ban:<sha256>` | `{ at, reason? }` as both value and metadata: a ROM that may not be submitted again. |
+| `rep:<id>` | A report `{ id, receivedAt, slug, reason, details, contactEmail? }`; metadata `{ slug, reason, receivedAt }`. |
 | `rl:<YYYY-MM-DD>:<sha256(ip + day)>` | Accepted submissions that day; 2-day TTL. |
+| `rlr:<YYYY-MM-DD>:<sha256(ip + day)>` | Stored reports that day; 2-day TTL. |
 
 The record: `id, receivedAt, title, description, creator { name, url? }, tags, sourceUrl?,
 license?, concept?, verifiedOnChromatic, contactEmail, rom { sizeBytes, sha256, cgb,
-headerTitle }, cover { sizeBytes }`. The contact email is never published; `review.py approve`
-does not copy it into `site/`.
+headerTitle }, cover { sizeBytes }, flags?`, where `flags` (omitted when empty) is a list of
+`{ type, field, note }` in field order, the ROM title (`field: "rom"`) last. The contact email is
+never published; `review.py approve` does not copy it into `site/`.
 
 **D1 database `DB`** (play counts and likes). The worker creates the tables itself on first use.
 Every SQL statement lives between `/* SQL:BEGIN */` and `/* SQL:END */` in `_worker.js`;
@@ -155,11 +199,11 @@ Every SQL statement lives between `/* SQL:BEGIN */` and `/* SQL:END */` in `_wor
 
 | Key | Where | Value |
 |---|---|---|
-| `chromatic-hub:voter` | localStorage | Anonymous voter id: 16 random bytes as hex. In-memory when storage is blocked. |
-| `chromatic-hub:likes` | localStorage | JSON array of liked slugs. |
-| `chromatic-hub:shell` | localStorage | Shell colour id: `wave` (default), `inferno`, `leaf`, `bubblegum`, `volt`, `midnight`. Also the site's accent; changes spread by `storage` events. |
-| `chromatic-hub-upload-draft` | sessionStorage | The upload form's text fields, tags and "played on a Chromatic" tick, so a reload loses nothing. |
-| IndexedDB `chromatic-hub-player`, store `saves` | IndexedDB | Battery saves keyed by ROM sha256, with `chromatic-hub-save:<sha256>` in localStorage as the fallback. |
+| `brew-retro:voter` | localStorage | Anonymous voter id: 16 random bytes as hex. In-memory when storage is blocked. |
+| `brew-retro:likes` | localStorage | JSON array of liked slugs. |
+| `brew-retro:shell` | localStorage | Shell colour id: `wave` (default), `inferno`, `leaf`, `bubblegum`, `volt`, `midnight`. Also the site's accent; changes spread by `storage` events. |
+| `brew-retro-upload-draft` | sessionStorage | The upload form's text fields, tags and "played on a Chromatic" tick, so a reload loses nothing. |
+| IndexedDB `brew-retro-player`, store `saves` | IndexedDB | Battery saves keyed by ROM sha256, with `brew-retro-save:<sha256>` in localStorage as the fallback. |
 
 ## Pages and the player
 
@@ -177,10 +221,10 @@ Player URL parameters (`site/play/config.js`): `g=<slug>` plays a catalog game; 
 read-only diagnostics.
 
 Player messages (`site/play/parent.js`). To `window.parent`, target origin `*`:
-`{ source: "chromatic-hub-player", type, slug }` with `type` `ready`, `started` (once per page
+`{ source: "brew-retro-player", type, slug }` with `type` `ready`, `started` (once per page
 load), `paused`, `resumed`, or `error` (plus `code`: `no-game`, `unknown-game`, `catalog`, `rom`,
 `wasm`, `emulator`, and `message`); and `{ source, type: "shell", shell }` when the visitor picks
-a colour. From a same-origin parent only, `{ target: "chromatic-hub-player", type, … }`:
+a colour. From a same-origin parent only, `{ target: "brew-retro-player", type, … }`:
 `load-rom` with `rom` (ArrayBuffer) and `title`, and `capture`, answered with
 `{ source, type: "capture", png }` or `{ source, type: "error", code: "not-running" }`.
 
@@ -198,8 +242,11 @@ sits in a named constant block that points at the others; change them together.
 | Voter id format | `tools/rules.py`, `site/_worker.js`, `site/assets/js/contract.js`, `site/play/config.js` |
 | Rate limits, queue size, body limits, admin token length | `tools/rules.py`, `site/_worker.js` |
 | Stats SQL | `site/_worker.js` only (read by `tools/statsdb.py`) |
+| Moderation word lists (blocked, flagged, commercial) | `site/_worker.js` only, between `/* MODERATION:BEGIN */` and `/* MODERATION:END */` (read by `tools/moderation.py`); never in browser code |
+| Word matcher, invisible-character rule, flag notes | `site/_worker.js` ("Moderation" section), `tools/moderation.py`; both run `tests/moderation-cases.json`. The invisible-character and https rules are also mirrored in the upload page |
+| Look-alikes, suffixes, link shorteners, report and ban limits | `site/_worker.js` (constants), `tools/rules.py` |
 
-The catalog rules (8 MiB ROMs) are deliberately looser than the upload rules (2 MiB).
+The catalog rules (8 MiB ROMs, `http:` links) are deliberately looser than the upload rules (2 MiB, `https:` only).
 
 ## Owner tools
 
@@ -207,15 +254,16 @@ The catalog rules (8 MiB ROMs) are deliberately looser than the upload rules (2 
 |---|---|
 | `tools/validate.py` | Check the catalog and its files; exit 1 on any error. |
 | `tools/add_game.py` | Add a ROM to the catalog (all checks first, `--dry-run`). |
-| `tools/remove_game.py` | Remove a game's entry and folder. |
+| `tools/remove_game.py` | Remove a game's entry and folder; prints the `review.py ban` command for its ROM. |
 | `tools/gbrom.py` | Inspect ROM headers. |
-| `tools/review.py` | List, show, fetch, approve or reject submissions on any deployment, using `CHROMATIC_HUB_URL` and `CHROMATIC_HUB_ADMIN_TOKEN`. |
+| `tools/review.py` | List, show, fetch, approve or reject (optionally banning) submissions, manage ROM bans, and read and dismiss reports on any deployment, using `BREW_RETRO_URL` and `BREW_RETRO_ADMIN_TOKEN`. |
 | `tools/package.py` | Validate, then write the deploy zip. |
 | `tools/serve.py` | Local preview with the whole API. |
 
 Libraries behind them: `catalog.py` (games.json text edits), `rules.py` (the shared limits and
 id/day/hash conventions), `files.py` (project paths, atomic writes), `submission.py` (upload
-rules), `localapi.py` (the local API), `statsdb.py` (sqlite stats), `pngutil.py` (PNG size,
+rules), `moderation.py` (the word matcher, reading the lists from the worker), `localapi.py`
+(the local API), `statsdb.py` (sqlite stats), `pngutil.py` (PNG size,
 placeholder covers). Every CLI takes `--site-dir`, prints errors to stderr and exits 0 or 1.
 
 ## Local development
@@ -226,13 +274,13 @@ placeholder covers). Every CLI takes `--site-dir`, prints errors to stderr and e
 | Production | Local |
 |---|---|
 | `_worker.js` | `localapi.py`: same routes, check order, status and error codes (messages may be worded differently) |
-| KV `SUBMISSIONS` | `.local/<id>/record.json`, `rom.gbc`, `cover.png` (`--pending-dir`) |
+| KV `SUBMISSIONS` | `.local/<id>/record.json`, `rom.gbc`, `cover.png`; bans in `.local/bans.json`, reports in `.local/reports/<id>.json` (`--pending-dir`) |
 | D1 `DB` | `.local/stats.sqlite3` (`--stats-db`), running the worker's own SQL |
-| secret `ADMIN_TOKEN` | env `CHROMATIC_HUB_ADMIN_TOKEN`, default `dev-token-local-only` |
-| KV rate-limit counters | in memory, reset on restart |
+| secret `ADMIN_TOKEN` | env `BREW_RETRO_ADMIN_TOKEN`, default `dev-token-local-only` |
+| KV rate-limit counters (submissions and reports) | in memory, reset on restart |
 | Workers cache for `/api/stats` | none |
 
-`review.py` works against the local server too (`CHROMATIC_HUB_URL=http://127.0.0.1:8000`), and
+`review.py` works against the local server too (`BREW_RETRO_URL=http://127.0.0.1:8000`), and
 `fetch` saves into `.local/<id>/`. On localhost the pages also load optional stand-ins from
 `site/assets/js/dev/` (for example fake API answers chosen with `?stub=`); they are never deployed.
 
@@ -240,17 +288,19 @@ Tests: `python3 -m unittest discover -s tests -v` for the tools, the local API a
 SQL on sqlite3. The worker's own tests run in a browser: serve the project root
 (`python3 -m http.server 8131 --bind 127.0.0.1`) and open
 `http://localhost:8131/tests/worker/index.html`; the page title becomes `PASS n/n` or `FAIL k/n`.
-They use fakes for KV, D1 (which runs the exported SQL strings) and the Cache API.
+They use fakes for KV, D1 (which runs the exported SQL strings) and the Cache API, and inject
+the placeholder word lists from `tests/moderation-cases.json` through `handle()`'s test-only
+`wordLists` dependency, so no test spells out an offensive word.
 
 ## Deploy
 
-1. `python3 tools/package.py` validates the catalog and writes `chromatic-hub-site.zip` at the
+1. `python3 tools/package.py` validates the catalog and writes `brew-retro-site.zip` at the
    project root: the contents of `site/` at the zip root, sorted, with fixed timestamps. It leaves
    out `.DS_Store`, `__pycache__/` and every `dev/` folder (except a game called `dev`), and refuses
    to package if anything under `site/` looks like local data or a secret (`.local`, `_pending`,
    `.env*`, `record.json`, `*.sqlite3`, `*.sqlite`, `*.db` and their journals).
 2. In the Cloudflare dashboard: Workers & Pages → the project → Create deployment → drop the zip.
 
-One-time setup on the Pages project: a KV binding `SUBMISSIONS`, a D1 binding `DB`, a secret
+One-time setup on the Pages project: a KV binding `SUBMISSIONS` (submissions, bans and reports), a D1 binding `DB`, a secret
 `ADMIN_TOKEN` (16+ characters) and, optionally, `DISCORD_WEBHOOK_URL`; redeploy after changing
 bindings. There is no database migration step.

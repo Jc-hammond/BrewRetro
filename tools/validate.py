@@ -356,7 +356,7 @@ def format_report(report: Dict[str, Any]) -> str:
 def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Check site/games.json and every ROM and cover it references against the "
-        "Chromatic Hub catalog rules. Exits 1 if anything is wrong.",
+        "Brew Retro catalog rules. Exits 1 if anything is wrong.",
     )
     parser.add_argument("--site-dir", default=DEFAULT_SITE_DIR,
                         help="site folder to check (default: the site/ folder next to tools/)")

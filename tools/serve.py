@@ -7,8 +7,9 @@
 Static files come from site/ with Cache-Control: no-store, so a reload always shows the latest
 edits; .wasm is served as application/wasm and .gbc as application/octet-stream. /_worker.js is
 hidden, as in production. Every /api/ path is answered by localapi.py, the local copy of
-site/_worker.js: submissions are stored in .local/<id>/ and play counts and likes in
-.local/stats.sqlite3 unless --pending-dir or --stats-db say otherwise.
+site/_worker.js: submissions are stored in .local/<id>/, ROM bans in .local/bans.json, reports
+in .local/reports/ and play counts and likes in .local/stats.sqlite3 unless --pending-dir or
+--stats-db say otherwise.
 """
 
 import argparse
@@ -21,6 +22,7 @@ from urllib.parse import urlsplit
 
 from files import DEFAULT_PENDING_DIR, DEFAULT_SITE_DIR, STATS_DB_NAME, WORKER_PATH
 from localapi import DEFAULT_TOKEN, LocalApi, Request, Response
+from moderation import WordFilter
 from rules import ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN
 from statsdb import StatsStore
 
@@ -119,14 +121,15 @@ def make_server(site_dir: str, port: int, pending_dir: str = DEFAULT_PENDING_DIR
                 host: str = HOST, stats_db: Optional[str] = None,
                 worker_path: str = WORKER_PATH) -> Tuple[ThreadingHTTPServer, LocalApi]:
     """stats_db: sqlite3 file for play counts and likes (default <pending_dir>/stats.sqlite3);
-    pass "" to run without stats (the routes then answer 503 stats_unavailable)."""
+    pass "" to run without stats (the routes then answer 503 stats_unavailable). The moderation
+    word lists and the stats SQL are read from worker_path."""
     site_dir = os.path.abspath(site_dir)
     pending_dir = os.path.abspath(pending_dir)
     stats = None
     if stats_db != "":
         db_path = stats_db if stats_db is not None else os.path.join(pending_dir, STATS_DB_NAME)
         stats = StatsStore(db_path if db_path == ":memory:" else os.path.abspath(db_path), worker_path)
-    api = LocalApi(site_dir, pending_dir, admin_token, stats)
+    api = LocalApi(site_dir, pending_dir, admin_token, stats, WordFilter.from_worker(worker_path))
     handler = functools.partial(handler_class, directory=site_dir, api=api)
     return PreviewServer((host, port), handler), api
 

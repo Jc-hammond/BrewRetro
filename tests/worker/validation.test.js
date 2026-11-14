@@ -227,7 +227,7 @@ export default function register({
     const rec = W.buildRecord('abcdef-12345678', 'x', W.validateMeta(goodMeta({ title: '@everyone' })),
       { sizeBytes: 65536, sha256: 'a', cgb: 'only', headerTitle: 'T' }, { sizeBytes: 10 });
     const msg = W.discordMessage(rec);
-    eq(msg.content, 'New Chromatic Hub submission: @everyone by Tester (64 KB), id abcdef-12345678');
+    eq(msg.content, 'New Brew Retro submission: @everyone by Tester (64 KB), id abcdef-12345678');
     eq(msg.allowed_mentions, { parse: [] });
     assert(!JSON.stringify(msg).includes('tester@example.com'));
   });

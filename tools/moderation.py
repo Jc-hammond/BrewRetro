@@ -216,19 +216,30 @@ def _is_ext_pict(ch: str) -> bool:
 def has_hidden_chars(text: str) -> bool:
     """Rule 1a: format characters (except an emoji ZWJ), private-use characters, or three
     combining marks in a row. Apply it to NFC-normalised text, as the worker does."""
-    prev = ""
+    prev = before_prev = ""
     marks = 0
     for ch in text:
         cat = unicodedata.category(ch)
         if cat == "Co":
             return True
-        if cat == "Cf" and not (ch == "\u200d" and prev and _is_ext_pict(prev)):
+        if cat == "Cf" and not (ch == "\u200d" and _ends_emoji(before_prev, prev)):
             return True
         marks = marks + 1 if cat.startswith("M") else 0
         if marks >= 3:
             return True
-        prev = ch
+        before_prev, prev = prev, ch
     return False
+
+
+def _ends_emoji(before_prev: str, prev: str) -> bool:
+    """True when the text so far ends with an emoji, optionally followed by a variation selector
+    or a skin-tone modifier: the only place a zero-width joiner is allowed."""
+    if not prev:
+        return False
+    if _is_ext_pict(prev):
+        return True
+    is_modifier = prev == "\ufe0f" or 0x1F3FB <= ord(prev) <= 0x1F3FF
+    return is_modifier and bool(before_prev) and _is_ext_pict(before_prev)
 
 
 # --- flags that need no word list ---------------------------------------------------------

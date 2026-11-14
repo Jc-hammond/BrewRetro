@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
-"""Review pending game submissions on a Chromatic Hub deployment (or the local serve.py).
+"""Review pending game submissions on a Brew Retro deployment (or the local serve.py).
 
-    export CHROMATIC_HUB_URL=https://chromatic-hub.pages.dev
-    export CHROMATIC_HUB_ADMIN_TOKEN=...            # never passed on the command line
+    export BREW_RETRO_URL=https://brew-retro.pages.dev
+    export BREW_RETRO_ADMIN_TOKEN=...            # never passed on the command line
     python3 tools/review.py list
     python3 tools/review.py show <id>
     python3 tools/review.py fetch <id>              # downloads to .local/<id>/
     python3 tools/review.py approve <id> [--slug S] [--added-at YYYY-MM-DD] [--keep-remote] [--dry-run]
-    python3 tools/review.py reject <id> --yes
+    python3 tools/review.py reject <id> --yes [--ban] [--reason TEXT]
+    python3 tools/review.py bans
+    python3 tools/review.py ban <sha256> [--reason TEXT]
+    python3 tools/review.py unban <sha256> --yes
+    python3 tools/review.py reports
+    python3 tools/review.py report <id>
+    python3 tools/review.py dismiss <id> --yes
 
-`approve` downloads the submission, checks the ROM's size and SHA-256 against the record,
-re-validates ROM, cover and fields locally, adds the game to site/games.json exactly as
-add_game.py does, and only then deletes the remote submission. The submitter's contact email is
-shown by `show` and never written into site/.
+`list` and `show` include the review flags the server set (crude language, a commercial name,
+contact details, a suspicious link). `approve` downloads the submission, checks the ROM's size
+and SHA-256 against the record, re-validates ROM, cover and fields locally, adds the game to
+site/games.json exactly as add_game.py does, and only then deletes the remote submission.
+`reject --ban` also bans the ROM's SHA-256 so it cannot be submitted again. Contact emails (of
+submitters and of people who report a game) are shown by `show` and `report` only and are never
+written into site/.
 """
 
 import argparse
@@ -30,13 +39,20 @@ from urllib.parse import urlsplit
 import add_game
 from catalog import CatalogError
 from files import DEFAULT_PENDING_DIR, DEFAULT_SITE_DIR, atomic_write_bytes, is_same_or_inside
-from rules import ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN, is_valid_id
+from rules import ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN, SHA256_RE, is_valid_id
 from submission import SubmissionError, check_cover, check_meta, check_rom
 
-URL_ENV = "CHROMATIC_HUB_URL"
-USER_AGENT = "ChromaticHub-review/1.0 (owner tool; python-urllib)"
+URL_ENV = "BREW_RETRO_URL"
+USER_AGENT = "BrewRetro-review/1.0 (owner tool; python-urllib)"
 DEFAULT_TIMEOUT = 30.0
 LOCAL_HOSTS = ("localhost", "127.0.0.1")
+REVIEW_CHECKLIST = (
+    "Play it: it boots and is a real game.",
+    "The cover is appropriate.",
+    "The title, description and other text are fine.",
+    "The links go where they say.",
+    "It is the uploader's own work (not someone else's game, characters, music or art).",
+)
 
 
 class ReviewError(Exception):
@@ -73,13 +89,18 @@ class AdminClient:
         self.timeout = timeout
         self.opener = urllib.request.build_opener(_NoRedirect)
 
-    def request(self, method: str, path: str) -> Tuple[bytes, str]:
-        """Return (body, content type). Raises ReviewError with a helpful message on failure."""
-        req = urllib.request.Request(self.base + path, method=method, headers={
+    def request(self, method: str, path: str, body: Any = None) -> Tuple[bytes, str]:
+        """Return (body, content type); `body` is sent as JSON. Raises ReviewError on failure."""
+        headers = {
             "Authorization": f"Bearer {self.token}",
             "User-Agent": USER_AGENT,
             "Accept": "application/json, application/octet-stream, image/png",
-        })
+        }
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
         try:
             with self.opener.open(req, timeout=self.timeout) as r:
                 return r.read(), r.headers.get("Content-Type", "")
@@ -108,23 +129,19 @@ class AdminClient:
             return ("Admin routes are disabled on the server (503 admin_disabled): set the ADMIN_TOKEN "
                     f"secret to at least {ADMIN_TOKEN_MIN} characters and redeploy.")
         if e.code == 404 and code == "not_found":
-            return f"Not found (404): {message or 'no such submission'}"
+            return f"Not found (404): {message or 'no such item'}"
         detail = f"{code}: {message}" if code else (e.reason or "")
         return f"Server returned HTTP {e.code} for {e.url}: {detail}".rstrip(": ")
 
-    def json(self, method: str, path: str) -> Any:
-        body, _ = self.request(method, path)
+    def json(self, method: str, path: str, body: Any = None) -> Any:
+        body, _ = self.request(method, path, body)
         try:
             return json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
             raise ReviewError(f"The server sent something that is not JSON for {path}.")
 
     def list(self) -> List[Dict[str, Any]]:
-        data = self.json("GET", "/api/admin/submissions")
-        subs = data.get("submissions") if isinstance(data, dict) else None
-        if not isinstance(subs, list):
-            raise ReviewError("Unexpected response from the list endpoint.")
-        return [s for s in subs if isinstance(s, dict)]
+        return self._items("/api/admin/submissions", "submissions")
 
     def record(self, sub_id: str) -> Dict[str, Any]:
         data = self.json("GET", f"/api/admin/submissions/{sub_id}")
@@ -139,17 +156,58 @@ class AdminClient:
         return self.request("GET", f"/api/admin/submissions/{sub_id}/cover")[0]
 
     def delete(self, sub_id: str) -> None:
-        data = self.json("DELETE", f"/api/admin/submissions/{sub_id}")
-        if not (isinstance(data, dict) and data.get("deleted") is True):
-            raise ReviewError("The server did not confirm the deletion.")
+        self._confirm(self.json("DELETE", f"/api/admin/submissions/{sub_id}"), "deleted")
+
+    def bans(self) -> List[Dict[str, Any]]:
+        return self._items("/api/admin/bans", "bans")
+
+    def ban(self, sha: str, reason: Optional[str]) -> None:
+        body: Dict[str, Any] = {"sha256": sha}
+        if reason:
+            body["reason"] = reason
+        self._confirm(self.json("POST", "/api/admin/bans", body), "banned")
+
+    def unban(self, sha: str) -> None:
+        self._confirm(self.json("DELETE", f"/api/admin/bans/{sha}"), "deleted")
+
+    def reports(self) -> List[Dict[str, Any]]:
+        return self._items("/api/admin/reports", "reports")
+
+    def report(self, rep_id: str) -> Dict[str, Any]:
+        data = self.json("GET", f"/api/admin/reports/{rep_id}")
+        if not isinstance(data, dict):
+            raise ReviewError("Unexpected response for the report.")
+        return data
+
+    def dismiss(self, rep_id: str) -> None:
+        self._confirm(self.json("DELETE", f"/api/admin/reports/{rep_id}"), "deleted")
+
+    def _items(self, path: str, key: str) -> List[Dict[str, Any]]:
+        data = self.json("GET", path)
+        items = data.get(key) if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise ReviewError(f"Unexpected response from {path}.")
+        return [i for i in items if isinstance(i, dict)]
+
+    @staticmethod
+    def _confirm(data: Any, key: str) -> None:
+        if not (isinstance(data, dict) and data.get(key) is True):
+            raise ReviewError(f"The server did not confirm the change ({key}).")
 
 
 # --- helpers ----------------------------------------------------------------------------
 
-def require_id(sub_id: str) -> str:
+def require_id(sub_id: str, what: str = "submission") -> str:
     if not is_valid_id(sub_id):
-        raise ReviewError(f"{sub_id!r} is not a submission id (they look like lz3k9q2a-1f2e3d4c).")
+        raise ReviewError(f"{sub_id!r} is not a {what} id (they look like lz3k9q2a-1f2e3d4c).")
     return sub_id
+
+
+def require_sha(sha: str) -> str:
+    sha = sha.strip().lower()
+    if not SHA256_RE.match(sha):
+        raise ReviewError(f"{sha!r} is not a SHA-256 (64 hex characters, as printed by show or remove_game.py).")
+    return sha
 
 
 def download(client: AdminClient, sub_id: str) -> Tuple[Dict[str, Any], bytes, bytes]:
@@ -196,6 +254,21 @@ def one_line(value: Any, width: int) -> str:
     return s if len(s) <= width else s[: width - 1] + "…"
 
 
+def print_table(rows: List[Tuple[str, ...]], right: Tuple[int, ...] = ()) -> None:
+    """Rows of cells in aligned columns; the first row is the header. `right`: right-aligned columns."""
+    widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+    for r in rows:
+        print("  ".join(c.rjust(widths[i]) if i in right else c.ljust(widths[i]) for i, c in enumerate(r)).rstrip())
+
+
+def fmt_time(value: Any) -> str:
+    return str(value or "")[:16].replace("T", " ")
+
+
+def plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
 # --- commands ---------------------------------------------------------------------------
 
 def cmd_list(client: AdminClient, args: argparse.Namespace) -> int:
@@ -203,15 +276,16 @@ def cmd_list(client: AdminClient, args: argparse.Namespace) -> int:
     if not subs:
         print("No pending submissions.")
         return 0
-    rows = [("ID", "RECEIVED (UTC)", "SIZE", "TITLE", "CREATOR")]
+    rows = [("ID", "RECEIVED (UTC)", "SIZE", "FLAGS", "TITLE", "CREATOR")]
+    flagged = 0
     for s in subs:
-        received = str(s.get("receivedAt") or "")[:16].replace("T", " ")
-        rows.append((one_line(s.get("id"), 22), received, fmt_size(s.get("sizeBytes")),
-                     one_line(s.get("title"), 36), one_line(s.get("creatorName"), 24)))
-    widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
-    for r in rows:
-        print("  ".join(c.ljust(widths[i]) if i != 2 else c.rjust(widths[i]) for i, c in enumerate(r)).rstrip())
-    print(f"{len(subs)} pending submission{'s' if len(subs) != 1 else ''}.")
+        n = s.get("flags") if isinstance(s.get("flags"), int) else 0
+        flagged += n > 0
+        rows.append((one_line(s.get("id"), 22), fmt_time(s.get("receivedAt")), fmt_size(s.get("sizeBytes")),
+                     str(n) if n else "-", one_line(s.get("title"), 36), one_line(s.get("creatorName"), 24)))
+    print_table(rows, right=(2, 3))
+    note = f" ({flagged} flagged for a closer look: see show <id>)" if flagged else ""
+    print(f"{plural(len(subs), 'pending submission')}{note}.")
     return 0
 
 
@@ -241,6 +315,13 @@ def cmd_show(client: AdminClient, args: argparse.Namespace) -> int:
     print(f"{'description':>12}  " + str(rec.get("description") or "").replace("\n", "\n" + " " * 14))
     if rec.get("concept"):
         print(f"{'concept':>12}  " + str(rec["concept"]).replace("\n", "\n" + " " * 14))
+    flags = [f for f in rec.get("flags") or [] if isinstance(f, dict)]
+    print(f"{'flags':>12}  " + ("none" if not flags else plural(len(flags), "flag")))
+    for f in flags:
+        print(f"{'':>12}  - {f.get('type')} in {f.get('field')}: {f.get('note')}")
+    print("Before approving, check:")
+    for item in REVIEW_CHECKLIST:
+        print(f"  [ ] {item}")
     return 0
 
 
@@ -314,30 +395,104 @@ def cmd_approve(client: AdminClient, args: argparse.Namespace) -> int:
     print(f"  1. Preview: python3 tools/serve.py --port 8113{site_opt}  then open "
           f"http://127.0.0.1:8113/game.html?g={slug}")
     print(f"  2. Package: python3 tools/package.py{site_opt}")
-    print("  3. Upload chromatic-hub-site.zip in the Cloudflare Pages dashboard (new deployment).")
+    print("  3. Upload brew-retro-site.zip in the Cloudflare Pages dashboard (new deployment).")
     return status
 
 
 def cmd_reject(client: AdminClient, args: argparse.Namespace) -> int:
     sub_id = require_id(args.id)
+    if args.reason and not args.ban:
+        raise ReviewError("Not rejected: --reason is the ban reason, so it only goes with --ban.")
     if not args.yes:
         raise ReviewError("Not rejected: pass --yes to delete the submission for good.")
+    if args.ban:
+        # Ban first: if the deletion then fails, the ROM still cannot come back.
+        rom = client.record(sub_id).get("rom")
+        sha = rom.get("sha256") if isinstance(rom, dict) else None
+        if not isinstance(sha, str) or not SHA256_RE.match(sha):
+            raise ReviewError("Not rejected: the record has no ROM SHA-256 to ban.")
+        client.ban(sha, args.reason)
+        print(f"Banned ROM {sha}.")
     client.delete(sub_id)
     print(f"Rejected and deleted submission {sub_id}.")
     return 0
 
 
+def cmd_bans(client: AdminClient, args: argparse.Namespace) -> int:
+    bans = client.bans()
+    if not bans:
+        print("No banned ROMs.")
+        return 0
+    rows = [("SHA-256", "BANNED (UTC)", "REASON")]
+    rows += [(str(b.get("sha256")), fmt_time(b.get("at")), one_line(b.get("reason") or "-", 60)) for b in bans]
+    print_table(rows)
+    print(f"{plural(len(bans), 'banned ROM')}.")
+    return 0
+
+
+def cmd_ban(client: AdminClient, args: argparse.Namespace) -> int:
+    sha = require_sha(args.sha256)
+    client.ban(sha, args.reason)
+    print(f"Banned ROM {sha}: it can no longer be submitted.")
+    return 0
+
+
+def cmd_unban(client: AdminClient, args: argparse.Namespace) -> int:
+    sha = require_sha(args.sha256)
+    if not args.yes:
+        raise ReviewError("Not unbanned: pass --yes to allow this ROM to be submitted again.")
+    client.unban(sha)
+    print(f"Lifted the ban on ROM {sha}.")
+    return 0
+
+
+def cmd_reports(client: AdminClient, args: argparse.Namespace) -> int:
+    reports = client.reports()
+    if not reports:
+        print("No open reports.")
+        return 0
+    rows = [("ID", "RECEIVED (UTC)", "GAME", "REASON")]
+    rows += [(one_line(r.get("id"), 22), fmt_time(r.get("receivedAt")), one_line(r.get("slug"), 48),
+              one_line(r.get("reason"), 14)) for r in reports]
+    print_table(rows)
+    print(f"{plural(len(reports), 'open report')}.")
+    return 0
+
+
+def cmd_report(client: AdminClient, args: argparse.Namespace) -> int:
+    rep = client.report(require_id(args.id, "report"))
+    print(f"{'id':>9}  {rep.get('id')}")
+    print(f"{'received':>9}  {rep.get('receivedAt')}")
+    print(f"{'game':>9}  {rep.get('slug')}  (game.html?g={rep.get('slug')})")
+    print(f"{'reason':>9}  {rep.get('reason')}")
+    if rep.get("contactEmail"):
+        print(f"{'contact':>9}  {rep['contactEmail']}  (private: never publish)")
+    details = str(rep.get("details") or "")
+    print(f"{'details':>9}  " + (details.replace("\n", "\n" + " " * 11) if details else "(none)"))
+    return 0
+
+
+def cmd_dismiss(client: AdminClient, args: argparse.Namespace) -> int:
+    rep_id = require_id(args.id, "report")
+    if not args.yes:
+        raise ReviewError("Not dismissed: pass --yes to delete the report.")
+    client.dismiss(rep_id)
+    print(f"Dismissed and deleted report {rep_id}.")
+    return 0
+
+
 COMMANDS = {"list": cmd_list, "show": cmd_show, "fetch": cmd_fetch, "approve": cmd_approve,
-            "reject": cmd_reject}
+            "reject": cmd_reject, "bans": cmd_bans, "ban": cmd_ban, "unban": cmd_unban,
+            "reports": cmd_reports, "report": cmd_report, "dismiss": cmd_dismiss}
 
 
 def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Review pending Chromatic Hub submissions. The admin token is read only from "
+        description="Review pending Brew Retro submissions. The admin token is read only from "
         f"the environment variable {ADMIN_TOKEN_ENV}.",
     )
     parser.add_argument("--url", default=os.environ.get(URL_ENV),
-                        help=f"site address, e.g. https://chromatic-hub.pages.dev (default: env {URL_ENV})")
+                        help=f"site address, e.g. https://brew-retro.pages.dev (default: env {URL_ENV})")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
                         help=f"seconds to wait for the server (default: {DEFAULT_TIMEOUT:g})")
     parser.add_argument("--site-dir", default=DEFAULT_SITE_DIR,
@@ -361,6 +516,21 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     p = sub.add_parser("reject", help="delete a submission without adding it")
     p.add_argument("id")
     p.add_argument("--yes", action="store_true", help="confirm the deletion")
+    p.add_argument("--ban", action="store_true", help="also ban the ROM so it cannot be submitted again")
+    p.add_argument("--reason", help="why the ROM is banned (with --ban; at most 200 characters, owner-only)")
+    sub.add_parser("bans", help="list banned ROMs")
+    p = sub.add_parser("ban", help="ban a ROM by SHA-256 so it cannot be submitted")
+    p.add_argument("sha256")
+    p.add_argument("--reason", help="why (at most 200 characters, owner-only)")
+    p = sub.add_parser("unban", help="lift a ROM ban")
+    p.add_argument("sha256")
+    p.add_argument("--yes", action="store_true", help="confirm")
+    sub.add_parser("reports", help="list open reports about live games, oldest first")
+    p = sub.add_parser("report", help="show one report, including the reporter's private email")
+    p.add_argument("id")
+    p = sub.add_parser("dismiss", help="delete a report once it is dealt with")
+    p.add_argument("id")
+    p.add_argument("--yes", action="store_true", help="confirm the deletion")
     return parser.parse_args(argv)
 
 
@@ -368,7 +538,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
     try:
         if not args.url:
-            raise ReviewError(f"Set {URL_ENV} or pass --url (e.g. https://chromatic-hub.pages.dev).")
+            raise ReviewError(f"Set {URL_ENV} or pass --url (e.g. https://brew-retro.pages.dev).")
         token = os.environ.get(ADMIN_TOKEN_ENV, "")
         if not token:
             raise ReviewError(f"Set the admin token in the environment variable {ADMIN_TOKEN_ENV}.")

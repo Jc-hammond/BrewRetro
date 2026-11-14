@@ -55,7 +55,7 @@ export function announce(text) {
 }
 
 function setDocumentTitle(name) {
-  document.title = name + ' · Chromatic Hub';
+  document.title = name + ' · Brew Retro';
 }
 
 function setLabels(btns, label, title) {

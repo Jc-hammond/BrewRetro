@@ -1,4 +1,4 @@
-// Values the site shares with the rest of Chromatic Hub. Changing one here means changing every
+// Values the site shares with the rest of Brew Retro. Changing one here means changing every
 // copy, or the pieces stop agreeing (docs/ARCHITECTURE.md, "Validation limits and their copies"):
 //   - site/play/config.js and the inline script in play/index.html: storage keys, shell
 //     colours, the player message tag, slug and voter id formats;
@@ -9,9 +9,9 @@
 //   - site/upload.html: its maxlength attributes repeat FIELD_LIMITS.
 
 /** localStorage keys shared with the player. */
-export const SHELL_KEY = 'chromatic-hub:shell';
-export const VOTER_KEY = 'chromatic-hub:voter';
-export const LIKES_KEY = 'chromatic-hub:likes';
+export const SHELL_KEY = 'brew-retro:shell';
+export const VOTER_KEY = 'brew-retro:voter';
+export const LIKES_KEY = 'brew-retro:likes';
 
 /** The handheld's shell colours, which are also the site's accent (see the accent tokens in site.css). */
 export const SHELLS = [
@@ -25,7 +25,7 @@ export const SHELLS = [
 export const DEFAULT_SHELL = 'wave';
 
 /** `source` of messages from the player, and `target` of messages to it. */
-export const PLAYER_MESSAGE_TAG = 'chromatic-hub-player';
+export const PLAYER_MESSAGE_TAG = 'brew-retro-player';
 
 /** Voter id: VOTER_BYTES random bytes, lowercase hex. */
 export const VOTER_BYTES = 16;
@@ -62,7 +62,7 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * (Cf) except a zero-width joiner straight after a pictograph, so emoji sequences still work;
  * private-use characters (Co); three or more combining marks in a row. Test NFC-normalised text.
  */
-export const HIDDEN_CHARS_RE = /\p{Co}|\p{M}{3,}|(?!\u200d)\p{Cf}|(?<!\p{Extended_Pictographic})\u200d/u;
+export const HIDDEN_CHARS_RE = /\p{Co}|\p{M}{3,}|(?!\u200d)\p{Cf}|(?<!\p{Extended_Pictographic}[\ufe0f\u{1f3fb}-\u{1f3ff}]?)\u200d/u;
 
 /** Links in submissions must use this protocol (rule 1b). Must match site/_worker.js and tools/rules.py. */
 export const LINK_PROTOCOL = 'https:';

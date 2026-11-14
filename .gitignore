@@ -7,7 +7,7 @@
 *.sqlite3-shm
 
 # Build output and owner-only material
-chromatic-hub-site.zip
+brew-retro-site.zip
 _backups/
 _incoming/
 

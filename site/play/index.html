@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex">
-  <title>Player · Chromatic Hub</title>
+  <title>Player · Brew Retro</title>
   <script>
     /* Before first paint: pick the layout and the shell colour, so the page never
        flashes the wrong one; shell.js keeps both up to date. The shell table, the
@@ -16,7 +16,7 @@
       var w = window.innerWidth, h = window.innerHeight;
       d.setAttribute('data-layout', ui === 'device' || ui === 'screen' ? ui : (h > 0 && w / h <= 0.8 ? 'device' : 'screen'));
       var S = { wave: '#2F7FE0', inferno: '#E0452B', leaf: '#3FA65A', bubblegum: '#F06BA8', volt: '#F2C230', midnight: '#2B2B33' };
-      try { var v = localStorage.getItem('chromatic-hub:shell'); if (v && S.hasOwnProperty(v)) shell = v; } catch (e) {}
+      try { var v = localStorage.getItem('brew-retro:shell'); if (v && S.hasOwnProperty(v)) shell = v; } catch (e) {}
       d.setAttribute('data-shell', shell);
       d.style.setProperty('--shell', S[shell]);
     })();

@@ -4,10 +4,13 @@ tools/serve.py hands every /api/ request to `LocalApi.handle` and writes back th
 returns. Same routes, check order, status codes and error codes as production; storage differs:
 
     production (site/_worker.js)        here
-    KV namespace SUBMISSIONS            <pending dir>/<id>/record.json, rom.gbc, cover.png
+    KV sub:/rom:/cover:/sha: keys       <pending dir>/<id>/record.json, rom.gbc, cover.png
+    KV ban:<sha256> keys                <pending dir>/bans.json
+    KV rep:<id> keys                    <pending dir>/reports/<id>.json
     D1 database DB                      a sqlite3 file running the worker's own SQL (statsdb.py)
-    secret ADMIN_TOKEN                  env CHROMATIC_HUB_ADMIN_TOKEN (default dev-token-local-only)
+    secret ADMIN_TOKEN                  env BREW_RETRO_ADMIN_TOKEN (default dev-token-local-only)
     KV rate-limit counters              in memory, reset when the server restarts
+    the moderation word lists           read from the worker's MODERATION block (moderation.py)
 """
 
 import email.message
@@ -25,18 +28,29 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Tuple
 
 from catalog import CatalogError, load_games, read_catalog_text, rom_shas_of, slugs_of
+from files import atomic_write_text
+from moderation import WordFilter
 from rules import (
-    ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN, QUEUE_MAX, STATS_BODY_MAX, STATS_MAX_AGE, SUBMISSION_BODY_MAX,
-    SUBMISSIONS_PER_DAY, client_day_hash, is_valid_id, is_valid_slug, is_valid_voter, iso_timestamp,
-    new_submission_id, utc_day,
+    ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN, BAN_BODY_MAX, BAN_REASON_MAX, EMAIL_MAX, EMAIL_RE, QUEUE_MAX,
+    REPORT_BODY_MAX, REPORT_DETAILS_MAX, REPORT_DETAILS_MIN, REPORT_REASONS, REPORTS_OPEN_MAX,
+    REPORTS_PER_DAY, SHA256_RE, STATS_BODY_MAX, STATS_MAX_AGE, SUBMISSION_BODY_MAX, SUBMISSIONS_PER_DAY,
+    client_day_hash, is_valid_id, is_valid_slug, is_valid_voter, iso_timestamp, new_submission_id, utc_day,
 )
 from statsdb import StatsStore
-from submission import SubmissionError, build_record, check_cover, check_meta, check_rom, summary
+from submission import (
+    SubmissionError, build_record, check_cover, check_meta, check_rom, check_rom_title, clean_text, js_length, js_trim,
+    summary,
+)
 
 DEFAULT_TOKEN = "dev-token-local-only"
 
 ROUTE_ITEM = re.compile(r"^/api/admin/submissions/([^/]+)(/rom|/cover)?$")
+ROUTE_BAN = re.compile(r"^/api/admin/bans/([^/]+)$")
+ROUTE_REPORT = re.compile(r"^/api/admin/reports/([^/]+)$")
+REPORT_FIELDS = ("slug", "reason", "details", "contactEmail", "website")
+BEARER_RE = re.compile(r"^Bearer[ ]+(\S+)\s*\Z")
 INTERNAL_MESSAGE = "Something went wrong on our side. Please try again later."
+ROM_BANNED = "This ROM was removed from the library and can't be submitted again."
 
 
 class ApiError(Exception):
@@ -202,16 +216,98 @@ class SubmissionStore:
             raise
 
 
+class BanStore:
+    """Banned ROMs in <pending dir>/bans.json: {sha256: {"at", "reason"?}}."""
+
+    def __init__(self, pending_dir: str) -> None:
+        self.path = os.path.join(pending_dir, "bans.json")
+        self.lock = threading.Lock()
+
+    def all(self) -> Dict[str, Dict[str, Any]]:
+        try:
+            with open(self.path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def has(self, sha: str) -> bool:
+        return sha in self.all()
+
+    def put(self, sha: str, ban: Dict[str, Any]) -> None:
+        with self.lock:
+            bans = self.all()
+            bans[sha] = ban
+            self._write(bans)
+
+    def delete(self, sha: str) -> bool:
+        with self.lock:
+            bans = self.all()
+            if bans.pop(sha, None) is None:
+                return False
+            self._write(bans)
+            return True
+
+    def _write(self, bans: Dict[str, Dict[str, Any]]) -> None:
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        atomic_write_text(self.path, json.dumps(bans, indent=2, ensure_ascii=False) + "\n")
+
+
+class ReportStore:
+    """Reports as <pending dir>/reports/<id>.json."""
+
+    def __init__(self, pending_dir: str) -> None:
+        self.dir = os.path.join(pending_dir, "reports")
+        self.lock = threading.Lock()
+
+    def _path(self, rep_id: str) -> str:
+        if not is_valid_id(rep_id):
+            raise ApiError(404, "not_found", "No such report.")
+        return os.path.join(self.dir, rep_id + ".json")
+
+    def ids(self) -> List[str]:
+        try:
+            names = os.listdir(self.dir)
+        except FileNotFoundError:
+            return []
+        return [n[:-5] for n in names if n.endswith(".json") and is_valid_id(n[:-5])]
+
+    def get(self, rep_id: str) -> Optional[Dict[str, Any]]:
+        try:
+            with open(self._path(rep_id), "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def save(self, report: Dict[str, Any]) -> None:
+        os.makedirs(self.dir, exist_ok=True)
+        atomic_write_text(self._path(report["id"]), json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+
+    def delete(self, rep_id: str) -> bool:
+        path = self._path(rep_id)
+        with self.lock:
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                return False
+            return True
+
+
 class LocalApi:
     """Routes, checks and answers for every /api/ path."""
 
     def __init__(self, site_dir: str, pending_dir: str, admin_token: Optional[str],
-                 stats: Optional[StatsStore]) -> None:
+                 stats: Optional[StatsStore], words: WordFilter) -> None:
         self.site_dir = site_dir
         self.submissions = SubmissionStore(pending_dir)
+        self.bans = BanStore(pending_dir)
+        self.reports = ReportStore(pending_dir)
         self.admin_token = admin_token or ""
         self.stats = stats
-        self.rate: Dict[str, int] = {}  # "rl:<day>:<client hash>" -> accepted submissions
+        self.words = words
+        # Daily counters: "rl:<day>:<client hash>" (submissions), "rlr:<day>:<client hash>" (reports).
+        self.rate: Dict[str, int] = {}
 
     def close(self) -> None:
         if self.stats is not None:
@@ -240,10 +336,33 @@ class LocalApi:
         if path == "/api/submissions":
             _allow(req.method, "POST")
             return self._submit(req)
+        if path == "/api/reports":
+            _allow(req.method, "POST")
+            return self._report(req)
         if path == "/api/admin/submissions":
             _allow(req.method, "GET")
             self._authorize(req)
             return json_response(200, {"submissions": self._summaries()})
+        if path == "/api/admin/bans":
+            _allow(req.method, "GET, POST")
+            self._authorize(req)
+            return self._bans_post(req) if req.method == "POST" else self._bans_list()
+        m = ROUTE_BAN.match(path)
+        if m:
+            _allow(req.method, "DELETE")
+            self._authorize(req)
+            if not SHA256_RE.match(m.group(1)) or not self.bans.delete(m.group(1)):
+                raise ApiError(404, "not_found", "No such ban.")
+            return json_response(200, {"deleted": True})
+        if path == "/api/admin/reports":
+            _allow(req.method, "GET")
+            self._authorize(req)
+            return json_response(200, {"reports": self._report_summaries()})
+        m = ROUTE_REPORT.match(path)
+        if m:
+            _allow(req.method, "GET, DELETE")
+            self._authorize(req)
+            return self._report_item(req.method, m.group(1))
         m = ROUTE_ITEM.match(path)
         if m:
             sub_id, part = m.group(1), m.group(2)
@@ -255,9 +374,9 @@ class LocalApi:
         raise ApiError(404, "not_found", "No such API route.")
 
     # --- POST /api/submissions -------------------------------------------------------------
-    def _rate_key(self, client: str) -> str:
+    def _rate_key(self, client: str, prefix: str = "rl") -> str:
         day = utc_day(time.time())
-        return f"rl:{day}:" + client_day_hash(client, day)
+        return f"{prefix}:{day}:" + client_day_hash(client, day)
 
     def _submit(self, req: Request) -> Response:
         # 1. Size guard from Content-Length, before reading anything.
@@ -279,7 +398,8 @@ class LocalApi:
             raise ApiError(400, "invalid_field", f"Send the form as multipart/form-data ({e}).")
 
         # 3. Honeypot: look like success, store nothing.
-        if parts.get("website", (b"", None))[0]:
+        honey = parts.get("website")
+        if honey is not None and (honey[1] is not None or js_trim(honey[0].decode("utf-8", "replace")) != ""):
             return json_response(201, {"id": new_submission_id()})
 
         # 4. Meta.
@@ -288,13 +408,16 @@ class LocalApi:
             meta_obj = json.loads(meta_raw[0].decode("utf-8")) if meta_raw else None
         except (UnicodeDecodeError, ValueError):
             meta_obj = None
-        meta = check_meta(meta_obj)
+        meta = check_meta(meta_obj, self.words)
 
-        # 5. ROM, then cover.
+        # 5. ROM: the header, the header title's wording, the ban list. Then the cover.
         if "rom" not in parts or not parts["rom"][0]:
             raise SubmissionError("invalid_rom", "No ROM file was sent.", "rom")
         rom = parts["rom"][0]
         info = check_rom(rom)
+        flags = meta["flags"] + check_rom_title(info.title, self.words)
+        if self.bans.has(info.sha256):
+            raise ApiError(403, "rom_banned", ROM_BANNED, "rom")
         if "cover" not in parts or not parts["cover"][0]:
             raise SubmissionError("invalid_cover", "No cover image was sent.", "cover")
         cover = parts["cover"][0]
@@ -303,15 +426,16 @@ class LocalApi:
         store = self.submissions
         with store.lock:
             # 6. Duplicates.
+            # An unreadable catalog does not block submissions, as in the worker: the duplicate
+            # check is repeated when the owner approves.
             try:
                 live = rom_shas_of(load_games(read_catalog_text(self.site_dir)))
             except CatalogError as e:
-                raise ApiError(500, "internal_error", f"Could not read the catalog: {e}")
-            if info.sha256 in live:
-                raise ApiError(409, "duplicate", "This ROM is already in the library.", "rom")
-            if info.sha256 in store.pending_shas():
-                raise ApiError(409, "duplicate", "This ROM has already been submitted and is waiting for review.",
-                               "rom")
+                print(f"duplicate check skipped: could not read the catalog: {e}", file=sys.stderr)
+                live = set()
+            if info.sha256 in live or info.sha256 in store.pending_shas():
+                raise ApiError(409, "duplicate",
+                               "This exact ROM is already in the library or waiting for review.", "rom")
             # 7. Queue cap.
             if len(store.ids()) >= QUEUE_MAX:
                 raise ApiError(503, "queue_full", "The review queue is full. Please try again in a few days.")
@@ -323,9 +447,96 @@ class LocalApi:
             sub_id = new_submission_id()
             while store.exists(sub_id):
                 sub_id = new_submission_id()
-            store.save(build_record(sub_id, iso_timestamp(time.time()), meta, info, len(cover)), rom, cover)
+            store.save(build_record(sub_id, iso_timestamp(time.time()), meta, info, len(cover), flags), rom, cover)
             self.rate[key] = self.rate.get(key, 0) + 1
         return json_response(201, {"id": sub_id})
+
+    # --- POST /api/reports -----------------------------------------------------------------
+    def _report(self, req: Request) -> Response:
+        # 1. At most 2 KB of JSON with only the known fields.
+        body = _read_json_object(req, REPORT_BODY_MAX, REPORT_FIELDS)
+
+        # 2. Rate limit (counted only when a report is stored).
+        key = self._rate_key(req.client, "rlr")
+        if self.rate.get(key, 0) >= REPORTS_PER_DAY:
+            raise ApiError(429, "rate_limited",
+                           f"You have reached today's limit of {REPORTS_PER_DAY} reports. Please try again tomorrow (UTC).")
+
+        # 3. Honeypot: look like success, store nothing.
+        honey = body.get("website")
+        if honey is not None and (not isinstance(honey, str) or js_trim(honey) != ""):
+            return json_response(201, {"id": new_submission_id()})
+
+        # 4. Fields. The word lists do not apply: a report may need to quote what it is about.
+        slug = _body_slug(body)
+        reason = body.get("reason")
+        if not isinstance(reason, str) or reason not in REPORT_REASONS:
+            raise ApiError(400, "invalid_field", "Pick a reason: broken, not_original, offensive or other.", "reason")
+        details = clean_text(body, "details", "Details", 0, REPORT_DETAILS_MAX, multiline=True, visible=True) or ""
+        if reason != "broken" and js_length(details) < REPORT_DETAILS_MIN:
+            raise ApiError(400, "invalid_field", "Please describe the problem in at least 10 characters.", "details")
+        email = clean_text(body, "contactEmail", "Contact email", 0, EMAIL_MAX)
+        if email is not None and not EMAIL_RE.match(email):
+            raise ApiError(400, "invalid_field", "Contact email does not look like an email address.", "contactEmail")
+        if slug not in self._catalog_slugs():
+            raise _unknown_game()
+
+        with self.reports.lock:
+            # 5. Open-report cap.
+            if len(self.reports.ids()) >= REPORTS_OPEN_MAX:
+                raise ApiError(503, "queue_full", "Too many reports are waiting right now. Please try again in a few days.")
+            # 6. Store and count.
+            rep_id = new_submission_id()
+            report: Dict[str, Any] = {"id": rep_id, "receivedAt": iso_timestamp(time.time()), "slug": slug,
+                                      "reason": reason, "details": details}
+            if email is not None:
+                report["contactEmail"] = email
+            self.reports.save(report)
+            self.rate[key] = self.rate.get(key, 0) + 1
+        return json_response(201, {"id": rep_id})
+
+    def _report_summaries(self) -> List[Dict[str, Any]]:
+        items = []
+        for rep_id in self.reports.ids():
+            rep = self.reports.get(rep_id)
+            if rep is not None:
+                items.append({"id": rep_id, "slug": rep.get("slug"), "reason": rep.get("reason"),
+                              "receivedAt": rep.get("receivedAt")})
+        items.sort(key=lambda r: (str(r.get("receivedAt") or ""), r["id"]))
+        return items
+
+    def _report_item(self, method: str, rep_id: str) -> Response:
+        missing = ApiError(404, "not_found", "No such report.")
+        if not is_valid_id(rep_id):
+            raise missing
+        if method == "DELETE":
+            if not self.reports.delete(rep_id):
+                raise missing
+            return json_response(200, {"deleted": True})
+        rep = self.reports.get(rep_id)
+        if rep is None:
+            raise missing
+        return json_response(200, rep)
+
+    # --- /api/admin/bans ---------------------------------------------------------------------
+    def _bans_list(self) -> Response:
+        items = [{"sha256": sha, "at": b.get("at"), "reason": b.get("reason")}
+                 for sha, b in self.bans.all().items() if isinstance(b, dict)]
+        items.sort(key=lambda b: (str(b.get("at") or ""), b["sha256"]))
+        return json_response(200, {"bans": items})
+
+    def _bans_post(self, req: Request) -> Response:
+        body = _read_json_object(req, BAN_BODY_MAX, ("sha256", "reason"))
+        sha = body.get("sha256")
+        sha = sha.strip().lower() if isinstance(sha, str) else ""
+        if not SHA256_RE.match(sha):
+            raise ApiError(400, "invalid_field", "sha256 must be the ROM's SHA-256: 64 hex characters.", "sha256")
+        reason = clean_text(body, "reason", "Reason", 0, BAN_REASON_MAX)
+        ban: Dict[str, Any] = {"at": iso_timestamp(time.time())}
+        if reason is not None:
+            ban["reason"] = reason
+        self.bans.put(sha, ban)
+        return json_response(200, {"banned": True})
 
     # --- /api/admin/submissions ------------------------------------------------------------
     def _authorize(self, req: Request) -> None:
@@ -334,7 +545,8 @@ class LocalApi:
             raise ApiError(503, "admin_disabled",
                            f"Admin routes are off: set {ADMIN_TOKEN_ENV} to at least {ADMIN_TOKEN_MIN} characters.")
         header = req.headers.get("Authorization") or ""
-        given = header[7:] if header.startswith("Bearer ") else ""
+        match = BEARER_RE.match(header)
+        given = match.group(1) if match else ""
         if not hmac.compare_digest(given.encode("utf-8"), token.encode("utf-8")):
             raise ApiError(401, "unauthorized", "Missing or wrong admin token.")
 
@@ -375,46 +587,14 @@ class LocalApi:
     def _stats_post(self, req: Request, is_like: bool) -> Response:
         stats = self._stats_store()
         fields = ("slug", "voter", "liked") if is_like else ("slug", "voter")
-        too_large = ApiError(413, "too_large", "The request body is too large. The limit is 1 KB.", close=True)
-        raw_len = req.headers.get("Content-Length")
-        if raw_len is None:
-            if req.headers.get("Transfer-Encoding"):
-                raise too_large
-            length = 0
-        else:
-            length = int(raw_len.strip()) if raw_len.strip().isdigit() else -1
-        if length < 0 or length > STATS_BODY_MAX:
-            raise too_large
-        body = req.read(length)
-        ctype = (req.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        if ctype != "application/json":
-            raise ApiError(400, "invalid_field", "Send the body as JSON with Content-Type: application/json.")
-        try:
-            data = json.loads(body.decode("utf-8"), parse_constant=_reject_constant)
-        except (UnicodeDecodeError, ValueError):
-            raise ApiError(400, "invalid_field", "The request body is not valid JSON.")
-        if not isinstance(data, dict):
-            raise ApiError(400, "invalid_field", "The request body must be a JSON object.")
-        for key in data:
-            if key not in fields:
-                raise ApiError(400, "invalid_field", f'Unknown field "{key[:40]}".', key[:40])
-        if "slug" not in data:
-            raise ApiError(400, "invalid_field", "slug is required.", "slug")
-        if not isinstance(data["slug"], str):
-            raise ApiError(400, "invalid_field", "slug must be text.", "slug")
-        unknown_game = ApiError(404, "unknown_game", "There is no game with that slug.", "slug")
-        if not is_valid_slug(data["slug"]):
-            raise unknown_game
+        data = _read_json_object(req, STATS_BODY_MAX, fields)
+        _body_slug(data)
         if not is_valid_voter(data.get("voter")):
             raise ApiError(400, "invalid_field", "voter must be exactly 32 lowercase hex characters.", "voter")
         if is_like and not isinstance(data.get("liked"), bool):
             raise ApiError(400, "invalid_field", "liked must be true or false.", "liked")
-        try:
-            live_slugs = slugs_of(load_games(read_catalog_text(self.site_dir)))
-        except CatalogError as e:
-            raise ApiError(500, "internal", f"Could not read the catalog: {e}")
-        if data["slug"] not in live_slugs:
-            raise unknown_game
+        if data["slug"] not in self._catalog_slugs():
+            raise _unknown_game()
         limited = ApiError(429, "rate_limited",
                            "Too many requests from this connection today. Please try again tomorrow (UTC).")
         if is_like:
@@ -426,6 +606,57 @@ class LocalApi:
         if counted is None:
             raise limited
         return json_response(200, {"counted": counted})
+
+
+    def _catalog_slugs(self) -> Set[str]:
+        try:
+            return slugs_of(load_games(read_catalog_text(self.site_dir)))
+        except CatalogError as e:
+            raise ApiError(500, "internal", f"Could not read the catalog: {e}")
+
+
+def _unknown_game() -> ApiError:
+    return ApiError(404, "unknown_game", "There is no game with that slug.", "slug")
+
+
+def _read_json_object(req: Request, max_bytes: int, fields: Tuple[str, ...]) -> Dict[str, Any]:
+    """The front half of every JSON route: at most `max_bytes` by Content-Length (the server reads
+    exactly that many bytes), Content-Type application/json, a JSON object with only `fields`."""
+    too_large = ApiError(413, "too_large", f"The request body is too large. The limit is {max_bytes // 1024} KB.",
+                         close=True)
+    raw_len = req.headers.get("Content-Length")
+    if raw_len is None:
+        if req.headers.get("Transfer-Encoding"):
+            raise too_large
+        length = 0
+    else:
+        length = int(raw_len.strip()) if raw_len.strip().isdigit() else -1
+    if length < 0 or length > max_bytes:
+        raise too_large
+    body = req.read(length)
+    ctype = (req.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+    if ctype != "application/json":
+        raise ApiError(400, "invalid_field", "Send the body as JSON with Content-Type: application/json.")
+    try:
+        data = json.loads(body.decode("utf-8"), parse_constant=_reject_constant)
+    except (UnicodeDecodeError, ValueError):
+        raise ApiError(400, "invalid_field", "The request body is not valid JSON.")
+    if not isinstance(data, dict):
+        raise ApiError(400, "invalid_field", "The request body must be a JSON object.")
+    for key in data:
+        if key not in fields:
+            raise ApiError(400, "invalid_field", f'Unknown field "{key[:40]}".', key[:40])
+    return data
+
+
+def _body_slug(data: Dict[str, Any]) -> str:
+    if "slug" not in data:
+        raise ApiError(400, "invalid_field", "slug is required.", "slug")
+    if not isinstance(data["slug"], str):
+        raise ApiError(400, "invalid_field", "slug must be text.", "slug")
+    if not is_valid_slug(data["slug"]):
+        raise _unknown_game()
+    return data["slug"]
 
 
 def _allow(method: str, allowed: str) -> None:

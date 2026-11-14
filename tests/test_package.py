@@ -121,7 +121,7 @@ class GitignoreTests(TempDirTestCase):
     def test_generated_files_are_ignored(self):
         with open(os.path.join(ROOT, ".gitignore"), encoding="utf-8") as f:
             patterns = {line.strip() for line in f if line.strip() and not line.startswith("#")}
-        for p in ("_backups/", "_incoming/", ".local/", "chromatic-hub-site.zip", "__pycache__/", ".DS_Store",
+        for p in ("_backups/", "_incoming/", ".local/", "brew-retro-site.zip", "__pycache__/", ".DS_Store",
                   "*.sqlite3"):
             self.assertIn(p, patterns)
         self.assertEqual(os.path.relpath(files.DEFAULT_PENDING_DIR, ROOT), ".local")

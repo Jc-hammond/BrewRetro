@@ -1,7 +1,7 @@
 // POST /api/submissions: every check in order, storage layout, rate limit, Discord.
 
 export default function register({
-  W, test, assert, eq, DAY_MS, makeCatalog, makeEnv, makeRom, makePng, goodMeta, ORIGIN,
+  W, test, assert, eq, DAY_MS, T0, makeCatalog, makeEnv, makeRom, makePng, goodMeta, ORIGIN,
   submitRequest, rawPost, call, expectError, submitOk, withQuietConsole,
 }) {
   test('happy path: 201, four keys, record shape, metadata, rate-limit key', async () => {
@@ -206,6 +206,35 @@ export default function register({
     eq(env.SUBMISSIONS.keysWith('sub:').length, 1);
   });
 
+  test('a stale sha: index with no submission behind it is cleared and the ROM accepted', async () => {
+    const { env, clock } = makeEnv();
+    const kv = env.SUBMISSIONS;
+    const rom = makeRom({ seed: 6 });
+    const sha = await W.sha256Hex(rom);
+    const staleId = `${(T0 - 60 * 60 * 1000).toString(36)}-0badc0de`; // a store that failed an hour ago
+    await kv.put(`sha:${sha}`, staleId);
+    await kv.put(`rom:${staleId}`, 'left over');
+    await kv.put(`cover:${staleId}`, 'left over');
+    const r = await call(await submitRequest({ rom }), env, { clock });
+    eq(r.status, 201);
+    eq(kv.map.has(`rom:${staleId}`), false, 'left-over rom removed');
+    eq(kv.map.has(`cover:${staleId}`), false, 'left-over cover removed');
+    eq(kv.keysWith('sub:').length, 1);
+    assert((await kv.get(`sha:${sha}`)) !== staleId, 'index now points at the new submission');
+  });
+
+  test('a fresh sha: index with no submission yet still counts as a duplicate (KV lag)', async () => {
+    const { env, clock } = makeEnv();
+    const kv = env.SUBMISSIONS;
+    const rom = makeRom({ seed: 7 });
+    const sha = await W.sha256Hex(rom);
+    const freshId = `${(T0 - 5000).toString(36)}-0badc0de`; // stored seconds ago, sub: not visible yet
+    await kv.put(`sha:${sha}`, freshId);
+    await kv.put(`rom:${freshId}`, 'in flight');
+    expectError(await call(await submitRequest({ rom }), env, { clock }), 409, 'duplicate', 'rom');
+    eq(kv.map.has(`rom:${freshId}`), true, 'nothing deleted');
+  });
+
   test('catalog read failure does not block submissions (fails open, logs)', async () => {
     const { env, clock } = makeEnv();
     env.ASSETS.fail = true;
@@ -275,7 +304,7 @@ export default function register({
     eq(calls[0].url, env.DISCORD_WEBHOOK_URL);
     eq(calls[0].init.method, 'POST');
     const payload = JSON.parse(calls[0].init.body);
-    eq(payload.content, `New Chromatic Hub submission: Test Game by Tester (128 KB), id ${r.body.id}`);
+    eq(payload.content, `New Brew Retro submission: Test Game by Tester (128 KB), id ${r.body.id}`);
     assert(!calls[0].init.body.includes('tester@example.com'), 'no email');
   });
 

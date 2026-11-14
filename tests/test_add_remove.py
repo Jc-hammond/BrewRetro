@@ -163,6 +163,14 @@ class AddRemoveTests(TempDirTestCase):
         self.assertEqual(read_bytes(self.catalog), before)
         self.assertTrue(os.path.isdir(os.path.join(self.site, "games", "old-game")))
 
+    def test_remove_prints_the_ban_command_for_its_rom(self):
+        sha = json.loads(read_bytes(self.catalog))["games"][0]["rom"]["sha256"]
+        code, out, err = run_cli(remove_game.main, ["old-game", "--yes", "--site-dir", self.site])
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"python3 tools/review.py ban {sha} --reason 'Removed old-game from the library'", out)
+        code, out, _ = run_cli(remove_game.main, ["old-game", "--dry-run", "--site-dir", self.site])
+        self.assertNotIn("review.py ban", out)
+
     def test_remove_unknown_and_invalid_slug(self):
         self.assertEqual(run_cli(remove_game.main, ["nope", "--yes", "--site-dir", self.site])[0], 1)
         self.assertEqual(run_cli(remove_game.main, ["../games", "--yes", "--site-dir", self.site])[0], 1)

@@ -9,7 +9,7 @@ import { el, showCount } from './dom.js';
 import { tagLabel } from './format.js';
 import { session } from './storage.js';
 
-const DRAFT_KEY = 'chromatic-hub-upload-draft';
+const DRAFT_KEY = 'brew-retro-upload-draft';
 const DRAFT_SAVE_DELAY_MS = 250;
 
 const TEXT_FIELDS = ['title', 'description', 'creatorName', 'creatorUrl', 'sourceUrl', 'license', 'concept', 'contactEmail'];

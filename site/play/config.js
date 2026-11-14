@@ -14,12 +14,12 @@
  *   - docs/ARCHITECTURE.md, which documents all of them. */
 
 /** `source` of every message the player posts, `target` of every command it accepts. */
-export const MSG_SOURCE = 'chromatic-hub-player';
+export const MSG_SOURCE = 'brew-retro-player';
 
 /** localStorage: the chosen shell colour id. */
-export const SHELL_KEY = 'chromatic-hub:shell';
+export const SHELL_KEY = 'brew-retro:shell';
 /** localStorage: the anonymous voter id, VOTER_BYTES random bytes as lowercase hex. */
-export const VOTER_KEY = 'chromatic-hub:voter';
+export const VOTER_KEY = 'brew-retro:voter';
 export const VOTER_BYTES = 16;
 export const VOTER_RE = /^[0-9a-f]{32}$/;
 

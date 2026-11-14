@@ -9,7 +9,7 @@ TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(TOOLS_DIR)
 DEFAULT_SITE_DIR = os.path.join(PROJECT_ROOT, "site")
 WORKER_PATH = os.path.join(DEFAULT_SITE_DIR, "_worker.js")
-DEFAULT_ZIP = os.path.join(PROJECT_ROOT, "chromatic-hub-site.zip")
+DEFAULT_ZIP = os.path.join(PROJECT_ROOT, "brew-retro-site.zip")
 
 # Local development data (git-ignored, never packaged): pending submissions as <id>/ folders,
 # plus the stats database that tools/serve.py keeps next to them by default.

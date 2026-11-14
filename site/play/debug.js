@@ -15,7 +15,7 @@ export function mark(name) {
  * @param {() => object|null} emulator  the running GBEmulator, if any
  */
 export function installDebugHooks(snapshot, emulator) {
-  window.chromaticPlayerDebug = () => Object.assign(snapshot(), { timings: Object.assign({}, timings) });
+  window.brewRetroPlayerDebug = () => Object.assign(snapshot(), { timings: Object.assign({}, timings) });
   // Write a byte through the memory bus like a game would, and read back the
   // start of cartridge RAM: enough to test battery saves end to end.
   window.chromaticPlayerPoke = (addr, val) => {

@@ -1,4 +1,4 @@
-# Chromatic Hub
+# Brew Retro
 
 A community library of original Game Boy Color homebrew for the ModRetro Chromatic. Visitors
 browse the games, play them in the browser, download the ROM, or copy a Codex prompt that
@@ -20,10 +20,11 @@ python3 tools/serve.py
 ```
 
 Open http://127.0.0.1:8000/ (`--port` for another port). Reloads always show your latest edits.
-The local server also runs the whole API, so uploads, play counts and likes work: submissions
-are kept in `.local/<id>/` and stats in `.local/stats.sqlite3` (`--pending-dir` and `--stats-db`
-put them elsewhere). The local admin token is `dev-token-local-only` unless
-`CHROMATIC_HUB_ADMIN_TOKEN` is set.
+The local server also runs the whole API, so uploads, reports, play counts and likes work:
+submissions are kept in `.local/<id>/`, ROM bans in `.local/bans.json`, reports in
+`.local/reports/` and stats in `.local/stats.sqlite3` (`--pending-dir` and `--stats-db` put them
+elsewhere). The local admin token is `dev-token-local-only` unless
+`BREW_RETRO_ADMIN_TOKEN` is set.
 
 ### Add a game
 
@@ -44,14 +45,15 @@ Without `--cover` a placeholder cover is generated from the ROM's hash. See `--h
 
 Tags: action, adventure, arcade, platformer, puzzle, racing, rpg, shooter, sports, strategy, other.
 
-To remove one: `python3 tools/remove_game.py <slug> --dry-run`, then `--yes`. To inspect a ROM:
+To remove one: `python3 tools/remove_game.py <slug> --dry-run`, then `--yes`; it then prints the
+`review.py ban <sha256>` command that stops the same ROM being submitted again. To inspect a ROM:
 `python3 tools/gbrom.py game.gbc`. To check the catalog: `python3 tools/validate.py`.
 
 ### Review submissions
 
 ```bash
-export CHROMATIC_HUB_URL=https://your-project.pages.dev
-export CHROMATIC_HUB_ADMIN_TOKEN='the ADMIN_TOKEN secret'
+export BREW_RETRO_URL=https://your-project.pages.dev
+export BREW_RETRO_ADMIN_TOKEN='the ADMIN_TOKEN secret'
 python3 tools/review.py list
 python3 tools/review.py show <id>
 python3 tools/review.py approve <id> --dry-run
@@ -67,9 +69,30 @@ it from the server (`--keep-remote` keeps it; `--slug` and `--added-at` as for `
 `review.py` refuses plain `http://` except for localhost, never follows redirects, and times out
 after 30 seconds (`--timeout`).
 
+**Flagged submissions.** The server refuses text with slurs, explicit sexual terms or the worst
+profanity (`content_rejected`), and links that are not `https://`. Milder things are accepted but
+flagged for you: crude language, a title that looks like a commercial game or publisher, an email
+address or phone number in the description, a link to an IP address, a look-alike (punycode)
+domain or a link shortener. `list` shows how many flags each submission has; `show <id>` lists
+them with a short checklist (play it; the cover is fine; the text is fine; the links go where they
+say; it is the uploader's own work). The word lists live only in `site/_worker.js`, between the
+`MODERATION:BEGIN` and `MODERATION:END` lines; edit them there (lowercase, in the matcher's
+normal form, which `tests/test_moderation.py` checks) and redeploy.
+
+**Bans.** `reject <id> --yes --ban [--reason TEXT]` deletes a submission and bans its ROM's
+SHA-256, so the same file is refused with `rom_banned` from then on. `bans` lists them,
+`ban <sha256> [--reason TEXT]` adds one (for example after `remove_game.py`), and
+`unban <sha256> --yes` lifts one.
+
+**Reports.** Visitors can report a game from its page (it doesn't work, it isn't the uploader's
+own work, it's offensive, something else). `reports` lists the open ones, oldest first;
+`report <id>` shows one, including the reporter's email if they left one (private, never
+published); `dismiss <id> --yes` deletes it once dealt with. To take a game down, run
+`remove_game.py`, ban its ROM, package and deploy.
+
 To try the whole flow locally, run `python3 tools/serve.py`, submit a game on
-http://127.0.0.1:8000/upload.html, then use `CHROMATIC_HUB_URL=http://127.0.0.1:8000
-CHROMATIC_HUB_ADMIN_TOKEN=dev-token-local-only python3 tools/review.py list`. Pass `--site-dir`
+http://127.0.0.1:8000/upload.html, then use `BREW_RETRO_URL=http://127.0.0.1:8000
+BREW_RETRO_ADMIN_TOKEN=dev-token-local-only python3 tools/review.py list`. Pass `--site-dir`
 to both tools to experiment on a copy of `site/`.
 
 ### Package and deploy
@@ -78,7 +101,7 @@ to both tools to experiment on a copy of `site/`.
 python3 tools/package.py
 ```
 
-This validates the catalog and writes `chromatic-hub-site.zip` with the contents of `site/` at
+This validates the catalog and writes `brew-retro-site.zip` with the contents of `site/` at
 the zip root (including `_worker.js`). It leaves out `.DS_Store`, `__pycache__/` and the
 test-only `dev/` folders, and refuses to package if anything under `site/` looks like local data
 or a secret. Then, in the Cloudflare dashboard: Workers & Pages → your project → Create
@@ -96,9 +119,9 @@ and Preview if you use it:
    everything else works.
 3. **Secret `ADMIN_TOKEN`**, at least 16 characters, for example from
    `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. Keep a copy for
-   `CHROMATIC_HUB_ADMIN_TOKEN`. Without it the admin routes answer 503 `admin_disabled`.
-4. Optional **`DISCORD_WEBHOOK_URL`**: a channel webhook that announces each new submission
-   (never with the contact email).
+   `BREW_RETRO_ADMIN_TOKEN`. Without it the admin routes answer 503 `admin_disabled`.
+4. Optional **`DISCORD_WEBHOOK_URL`**: a channel webhook that announces each new submission and
+   report (never with a contact email or a report's details).
 5. Redeploy so the bindings take effect.
 
 To read the numbers, open `https://<your site>/api/stats`, or query the D1 console, for example
@@ -113,6 +136,8 @@ python3 -m unittest discover -s tests -v
 These build their own ROMs in temporary folders and never change `site/`. The worker has browser
 tests: run `python3 -m http.server 8131 --bind 127.0.0.1` at the project root and open
 http://localhost:8131/tests/worker/index.html; the page title reads `PASS n/n` when all pass.
+`tests/moderation-cases.json` holds text cases (with harmless placeholder words) that both the
+worker tests and the Python tests run, so the two copies of the word matcher cannot drift.
 
 ## Content rule
 
@@ -126,5 +151,5 @@ the contact address on `about.html`.
   (`site/vendor/binjgb/LICENSE`).
 - Sample games by Nirmal Utwani, MIT license (`site/games/SAMPLES-LICENSE.txt`).
 
-Chromatic Hub is a fan project. It is not affiliated with or endorsed by ModRetro, OpenAI or
+Brew Retro is a fan project. It is not affiliated with or endorsed by ModRetro, OpenAI or
 Nintendo.

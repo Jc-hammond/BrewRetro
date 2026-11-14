@@ -34,7 +34,7 @@ const ERROR_TEXT = {
 };
 
 function contactLine(prefix) {
-  return el('p', {}, prefix, el('a', { href: mailto('Chromatic Hub submission') }, CONTACT_EMAIL), '.');
+  return el('p', {}, prefix, el('a', { href: mailto('Brew Retro submission') }, CONTACT_EMAIL), '.');
 }
 
 /** The error box above the send button; `focusBox: false` when focus goes somewhere else. */

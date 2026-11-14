@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add a Game Boy Color ROM to the Chromatic Hub catalog.
+"""Add a Game Boy Color ROM to the Brew Retro catalog.
 
 Example:
 
@@ -195,7 +195,7 @@ def apply(p: Dict[str, Any], site_dir: str) -> None:
 
 def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Add a Game Boy Color ROM to the Chromatic Hub catalog (site/games.json). "
+        description="Add a Game Boy Color ROM to the Brew Retro catalog (site/games.json). "
         "All checks run before anything is written.",
         epilog="Example: python3 tools/add_game.py star-hopper.gbc --title 'Star Hopper' "
         "--description 'Hop between asteroids.' --creator 'Ada Example' --tags arcade --dry-run",

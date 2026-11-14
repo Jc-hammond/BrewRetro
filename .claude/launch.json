@@ -2,7 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "chromatic-hub",
+      "name": "brew-retro",
       "runtimeExecutable": "python3",
       "runtimeArgs": [
         "tools/serve.py",

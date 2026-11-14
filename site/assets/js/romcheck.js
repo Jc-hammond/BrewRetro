@@ -122,7 +122,7 @@ export function checkRom(bytes) {
   if (!info.cgb) {
     errors.push({
       code: 'not_color',
-      message: 'This looks like an original Game Boy game, not a Game Boy Color one. Chromatic Hub only takes games that are marked as Game Boy Color games.',
+      message: 'This looks like an original Game Boy game, not a Game Boy Color one. Brew Retro only takes games that are marked as Game Boy Color games.',
     });
   }
 

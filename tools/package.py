@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate the site, then zip it for a Cloudflare Pages drag-and-drop deployment.
 
-    python3 tools/package.py                  # writes chromatic-hub-site.zip at the project root
+    python3 tools/package.py                  # writes brew-retro-site.zip at the project root
     python3 tools/package.py --output /tmp/site.zip --site-dir path/to/site
 
 Files sit at the root of the zip (index.html, games.json, _worker.js, ...), in sorted order with
@@ -137,7 +137,7 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     parser.add_argument("--site-dir", default=DEFAULT_SITE_DIR,
                         help="site folder to package (default: the site/ folder next to tools/)")
     parser.add_argument("--output", default=DEFAULT_ZIP,
-                        help="zip to write (default: chromatic-hub-site.zip at the project root)")
+                        help="zip to write (default: brew-retro-site.zip at the project root)")
     return parser.parse_args(argv)
 
 

@@ -7,9 +7,9 @@
 import { readStored, writeStored } from './storage.js';
 
 // Stored format: changing these names or the { data, savedAt } record loses existing saves.
-const DB_NAME = 'chromatic-hub-player';
+const DB_NAME = 'brew-retro-player';
 const STORE = 'saves';
-const LS_PREFIX = 'chromatic-hub-save:';
+const LS_PREFIX = 'brew-retro-save:';
 const BASE64_CHUNK = 0x8000;   // bytes per String.fromCharCode call, well under argument limits
 
 let dbPromise = null;

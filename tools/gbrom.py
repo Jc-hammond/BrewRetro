@@ -11,7 +11,7 @@ Command line:
 
     python3 tools/gbrom.py path/to/game.gbc [--json]
 
-Exit status is 0 when the ROM meets Chromatic Hub's acceptance rules, 1 otherwise.
+Exit status is 0 when the ROM meets Brew Retro's acceptance rules, 1 otherwise.
 """
 
 import argparse
@@ -278,7 +278,7 @@ def format_report(info: RomInfo, label: str) -> str:
 
 def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Inspect Game Boy Color ROMs and check them against Chromatic Hub's acceptance "
+        description="Inspect Game Boy Color ROMs and check them against Brew Retro's acceptance "
         "rules (valid logo and header checksum, CGB flag 0x80/0xC0, power-of-two size 32 KiB-8 MiB "
         "matching the header, .gbc extension).",
     )

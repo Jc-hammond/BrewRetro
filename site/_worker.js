@@ -1,5 +1,5 @@
 /*
- * Chromatic Hub: the whole backend, as a Cloudflare Pages advanced-mode worker.
+ * Brew Retro: the whole backend, as a Cloudflare Pages advanced-mode worker.
  *
  * Plain ES module, no imports, no build step. It must sit at the root of the deployed folder
  * (site/_worker.js -> /_worker.js in the zip). Everything outside /api/ is the static site,
@@ -51,6 +51,9 @@ const COVER_HEIGHT = 144;
 const RATE_LIMIT_PER_DAY = 5;
 const RATE_LIMIT_TTL_SECONDS = 2 * 24 * 60 * 60;
 const QUEUE_MAX = 100;
+// How old a sha: index entry with no submission behind it must be before it is treated as left
+// over from a failed store (well past KV's propagation delay).
+const ORPHAN_INDEX_MIN_AGE_MS = 10 * 60 * 1000;
 const ADMIN_TOKEN_MIN_LENGTH = 16;
 const ID_PATTERN = /^[a-z0-9]{6,12}-[0-9a-f]{8}$/;
 const TAGS = Object.freeze([
@@ -312,9 +315,10 @@ export const COMMERCIAL_TERMS = [
 
 const LETTER = /^\p{L}$/u;
 const COMBINING_MARKS = /\p{M}/gu;
-// Rule 1a: format characters (except a ZWJ right after an emoji), private-use characters, or
-// three combining marks in a row.
-const HIDDEN_CHARS = /\p{Co}|\p{M}{3,}|(?<!\p{Extended_Pictographic})\u200D|(?!\u200D)\p{Cf}/u;
+// Rule 1a: format characters, private-use characters, or three combining marks in a row. A ZWJ
+// is allowed right after an emoji, including one followed by a variation selector or a
+// skin-tone modifier, so joined emoji such as flags and professions still work.
+const HIDDEN_CHARS = /\p{Co}|\p{M}{3,}|(?<!\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]?)\u200D|(?!\u200D)\p{Cf}/u;
 const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/;
 const PHONE_IN_TEXT = /(?:\+ ?)?\(?[0-9](?:[ .()-]*[0-9]){8,}/;
 const NUMERIC_LABEL = /^(?:[0-9]+|0x[0-9a-f]*)$/;
@@ -686,7 +690,7 @@ export function buildRecord(id, receivedAt, meta, rom, cover, flags = []) {
 export function discordMessage(record) {
   const kb = Math.round(record.rom.sizeBytes / 1024);
   return {
-    content: `New Chromatic Hub submission: ${record.title} by ${record.creator.name} (${kb} KB), id ${record.id}`,
+    content: `New Brew Retro submission: ${record.title} by ${record.creator.name} (${kb} KB), id ${record.id}`,
     allowed_mentions: { parse: [] }, // a title like "@everyone" must not ping anyone
   };
 }
@@ -694,7 +698,7 @@ export function discordMessage(record) {
 /** The Discord webhook payload for a new report. Never includes the details or the email. */
 export function discordReportMessage(report) {
   return {
-    content: `New Chromatic Hub report: ${report.slug} (${report.reason}), id ${report.id}`,
+    content: `New Brew Retro report: ${report.slug} (${report.reason}), id ${report.id}`,
     allowed_mentions: { parse: [] },
   };
 }
@@ -797,6 +801,26 @@ async function readDailyCount(kv, request, prefix, nowMs) {
 
 function bumpDailyCount(kv, counter) {
   return kv.put(counter.key, String(counter.used + 1), { expirationTtl: RATE_LIMIT_TTL_SECONDS });
+}
+
+// A sha: index entry counts as a duplicate only while its submission exists. An entry left behind
+// by a store that failed part-way would otherwise refuse that ROM forever, so a stale one is
+// cleared here. "Stale" needs the age check: KV is eventually consistent, so a submission stored
+// moments ago elsewhere can have its sha: entry visible before its sub: record.
+async function isPendingDuplicate(kv, sha, nowMs) {
+  const id = await kv.get(`sha:${sha}`);
+  if (id === null) return false;
+  if (!isValidId(id)) {
+    await kv.delete(`sha:${sha}`);
+    return false;
+  }
+  if ((await kv.get(`sub:${id}`)) !== null) return true;
+  const storedAtMs = parseInt(id.split('-')[0], 36);
+  if (nowMs - storedAtMs < ORPHAN_INDEX_MIN_AGE_MS) return true;
+  await kv.delete(`sha:${sha}`);
+  await kv.delete(`rom:${id}`);
+  await kv.delete(`cover:${id}`);
+  return false;
 }
 
 async function deleteSubmission(kv, id) {
@@ -1038,7 +1062,7 @@ async function handleSubmit(request, env, ctx, deps) {
   if (!coverCheck.ok) throw new ApiError(400, 'invalid_cover', coverCheck.message, 'cover');
 
   // 6. Duplicates: pending index first (one KV read), then the live catalog.
-  if ((await kv.get(`sha:${sha}`)) !== null || (await catalogHasSha(request, env, sha))) {
+  if ((await isPendingDuplicate(kv, sha, nowMs)) || (await catalogHasSha(request, env, sha))) {
     throw new ApiError(409, 'duplicate', 'This exact ROM is already in the library or waiting for review.', 'rom');
   }
 

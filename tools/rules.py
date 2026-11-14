@@ -35,7 +35,7 @@ SUBMISSIONS_PER_DAY = 5
 QUEUE_MAX = 100
 ADMIN_TOKEN_MIN = 16
 # The environment variable review.py and serve.py read the admin token from (the ADMIN_TOKEN secret).
-ADMIN_TOKEN_ENV = "CHROMATIC_HUB_ADMIN_TOKEN"
+ADMIN_TOKEN_ENV = "BREW_RETRO_ADMIN_TOKEN"
 
 # Stats API. Must match the stats constants in site/_worker.js.
 STATS_BODY_MAX = 1024

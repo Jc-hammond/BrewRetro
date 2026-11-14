@@ -1,5 +1,5 @@
 /*
- * Chromatic Hub player, play/index.html?g=<slug> (or ?local=1): the entry
+ * Brew Retro player, play/index.html?g=<slug> (or ?local=1): the entry
  * module. It wires the controls to the session and boots the right mode.
  * Contract (docs/specs/): SPEC.md "Player contract", SPEC-V1-UPLOAD.md "Player local ROM
  * mode", SPEC-V2.md "Player" and "Shared browser storage".

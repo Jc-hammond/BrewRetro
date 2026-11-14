@@ -1,7 +1,9 @@
 """The local HTTP API (localapi.py behind serve.py), driven over real HTTP."""
 
+import contextlib
 import hashlib
 import http.client
+import io
 import json
 import os
 import unittest
@@ -110,7 +112,7 @@ class SubmitTests(ApiServerCase):
             (good_meta(tags=[]), "tags"),
             (good_meta(tags=["arcade", "rpg", "puzzle", "racing"]), "tags"),
             (good_meta(tags=["fps"]), "tags"),
-            (good_meta(tags=["arcade", "arcade"]), "tags"),
+            (good_meta(tags=["arcade", 7]), "tags"),
             (good_meta(tags="arcade"), "tags"),
             (good_meta(sourceUrl="http://"), "sourceUrl"),
             (good_meta(license="x" * 41), "license"),
@@ -133,6 +135,35 @@ class SubmitTests(ApiServerCase):
         status, _, data = self.submit(omit=("meta",))
         self.assertEqual(err(data), ("invalid_field", "meta"))
         self.assertEqual(self.pending_ids(), [])
+
+    def test_tags_are_tidied_and_verified_defaults_to_false_like_the_worker(self):
+        meta = good_meta(tags=[" Arcade ", "arcade", "PUZZLE"])
+        del meta["verifiedOnChromatic"]
+        status, _, data = self.submit(meta=meta, rom=make_rom(seed=611))
+        self.assertEqual(status, 201, data)
+        with open(os.path.join(self.pending, data["id"], "record.json"), encoding="utf-8") as f:
+            record = json.load(f)
+        self.assertEqual(record["tags"], ["arcade", "puzzle"])
+        self.assertIs(record["verifiedOnChromatic"], False)
+
+    def test_blank_honeypot_is_not_a_bot_like_the_worker(self):
+        status, _, data = self.submit(website="   ", rom=make_rom(seed=612))
+        self.assertEqual(status, 201, data)
+        self.assertEqual(self.pending_ids(), [data["id"]])
+
+    def test_unreadable_catalog_does_not_block_submissions_like_the_worker(self):
+        os.remove(os.path.join(self.site, "games.json"))
+        with contextlib.redirect_stderr(io.StringIO()) as captured:
+            status, _, data = self.submit(rom=make_rom(seed=613))
+        self.assertEqual(status, 201, data)
+        self.assertIn("duplicate check skipped", captured.getvalue())
+
+    def test_admin_token_header_tolerates_extra_spaces_like_the_worker(self):
+        for header, expected in ((f"Bearer   {TOKEN}  ", 200), (f"Bearer{TOKEN}", 401), (f"bearer {TOKEN}", 401)):
+            with self.subTest(header=header):
+                status, _, _ = self.call("GET", "/api/admin/submissions", token=None,
+                                         headers={"Authorization": header})
+                self.assertEqual(status, expected)
 
     def test_lengths_count_utf16_units_like_javascript(self):
         self.assertEqual(self.submit(meta=good_meta(title="\U0001F680" * 30))[0], 201)
@@ -281,7 +312,7 @@ class AdminTests(ApiServerCase):
         self.assertEqual(data["submissions"][0], {
             "id": self.id, "title": "Star Hopper", "creatorName": "Ada Example",
             "receivedAt": data["submissions"][0]["receivedAt"], "sizeBytes": len(self.rom),
-            "sha256": hashlib.sha256(self.rom).hexdigest()})
+            "sha256": hashlib.sha256(self.rom).hexdigest(), "flags": 0})
         s, h, rec = self.call("GET", f"/api/admin/submissions/{self.id}")
         self.assertEqual(s, 200)
         self.assertEqual(rec["contactEmail"], "ada@example.com")

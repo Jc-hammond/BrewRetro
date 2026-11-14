@@ -79,7 +79,9 @@
     {"text": "\u200d", "hidden": true},
     {"text": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67", "hidden": false},
     {"text": "\ud83d\udc4d\ud83c\udffd", "hidden": false},
-    {"text": "\ud83c\udff3\ufe0f\u200d\ud83c\udf08", "hidden": true, "note": "The spec's letter: the character before the ZWJ is U+FE0F, not an emoji."},
+    {"text": "\ud83c\udff3\ufe0f\u200d\ud83c\udf08", "hidden": false, "note": "An emoji, a variation selector, then the ZWJ: allowed."},
+    {"text": "\ud83d\udc69\ud83c\udffd\u200d\ud83d\udcbb", "hidden": false, "note": "An emoji, a skin-tone modifier, then the ZWJ: allowed."},
+    {"text": "a\ufe0f\u200db", "hidden": true, "note": "A variation selector after a letter does not make the ZWJ allowed."},
     {"text": "x\ue000y", "hidden": true},
     {"text": "e\u0301\u0301", "hidden": false},
     {"text": "a\u0300\u0301\u0302", "hidden": true}

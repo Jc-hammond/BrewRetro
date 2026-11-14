@@ -164,7 +164,7 @@ export default function register({
     eq(calls.length, 1);
     eq(calls[0].url, env.DISCORD_WEBHOOK_URL);
     const payload = JSON.parse(calls[0].init.body);
-    eq(payload, { content: `New Chromatic Hub report: g0 (offensive), id ${r.body.id}`, allowed_mentions: { parse: [] } });
+    eq(payload, { content: `New Brew Retro report: g0 (offensive), id ${r.body.id}`, allowed_mentions: { parse: [] } });
     assert(!calls[0].init.body.includes('me@example.com') && !calls[0].init.body.includes('secret'), 'no email, no details');
     const failing = env1();
     failing.env.DISCORD_WEBHOOK_URL = env.DISCORD_WEBHOOK_URL;
