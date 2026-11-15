@@ -137,14 +137,14 @@ function build(opener) {
     $.problem,
     // The divider, who reads it, and the buttons stay in view while the fields scroll on a short screen.
     el('div', { class: 'feedback-foot' },
-      el('p', { class: 'feedback-note' }, 'Feedback goes to the one person who runs Brew Retro. Don’t include anything private.'),
+      el('p', { class: 'feedback-note' }, 'Don’t include anything private.'),
       el('div', { class: 'report-nav' }, $.cancel, $.send)));
 
   $.doneNote = el('p', {});
   $.doneClose = el('button', { type: 'button', class: 'btn btn-primary' }, 'Close');
   $.done = el('section', { class: 'report-done', hidden: true, 'aria-labelledby': 'feedback-done-title' },
     el('p', { class: 'report-lcd', 'aria-hidden': 'true' }, 'Received'),
-    el('h2', { id: 'feedback-done-title', class: 'report-title', tabindex: '-1' }, 'Thanks for the feedback'),
+    el('h2', { id: 'feedback-done-title', class: 'report-title', tabindex: '-1' }, 'Thank you for your feedback'),
     $.doneNote,
     el('div', { class: 'report-nav' }, $.doneClose));
 
@@ -313,9 +313,10 @@ async function send(e) {
 function showDone() {
   const { $ } = ui;
   ui.sent = true;
-  $.doneNote.textContent = $.email.value.trim()
-    ? 'The person who runs Brew Retro reads every message, and will email you if there’s something to say.'
-    : 'The person who runs Brew Retro reads every message.';
+  // Only something to add when an email was left; otherwise the title says it all.
+  const emailed = $.email.value.trim() !== '';
+  $.doneNote.textContent = emailed ? 'You’ll get an email if there’s a reply.' : '';
+  $.doneNote.hidden = !emailed;
   $.head.hidden = true;
   $.form.hidden = true;
   $.done.hidden = false;
