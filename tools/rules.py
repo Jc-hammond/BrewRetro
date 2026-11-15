@@ -31,7 +31,7 @@ URL_MAX = 200
 EMAIL_MAX = 120
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 ID_RE = re.compile(r"^[a-z0-9]{6,12}-[0-9a-f]{8}$")
-SUBMISSIONS_PER_DAY = 5
+SUBMISSIONS_PER_DAY = 10
 QUEUE_MAX = 100
 ADMIN_TOKEN_MIN = 16
 # The environment variable review.py and serve.py read the admin token from (the ADMIN_TOKEN secret).

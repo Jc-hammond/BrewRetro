@@ -514,7 +514,7 @@ export function fakeRequest(real, headers) {
 }
 
 export async function submitRequest({ rom = makeRom(), cover = makePng(), meta = goodMeta(), website, ip = '203.0.113.7',
-  omit = [], contentLength, rawMeta } = {}) {
+  omit = [], contentLength, rawMeta, admin = false } = {}) {
   const fd = new FormData();
   if (!omit.includes('rom')) fd.append('rom', rom instanceof Uint8Array ? new Blob([rom]) : rom, 'game.gbc');
   if (!omit.includes('cover')) fd.append('cover', cover instanceof Uint8Array ? new Blob([cover], { type: 'image/png' }) : cover, 'cover.png');
@@ -523,10 +523,11 @@ export async function submitRequest({ rom = makeRom(), cover = makePng(), meta =
   const encoded = new Request(ORIGIN + '/api/submissions', { method: 'POST', body: fd });
   const body = await encoded.arrayBuffer();
   const ctype = encoded.headers.get('Content-Type');
-  const real = new Request(ORIGIN + '/api/submissions', { method: 'POST', body, headers: { 'Content-Type': ctype } });
+  const real = new Request(ORIGIN + (admin ? '/api/admin/submissions' : '/api/submissions'), { method: 'POST', body, headers: { 'Content-Type': ctype } });
   const headers = new Headers({ 'Content-Type': ctype });
   if (contentLength !== null) headers.set('Content-Length', String(contentLength !== undefined ? contentLength : body.byteLength));
   if (ip) headers.set('CF-Connecting-IP', ip);
+  if (admin) headers.set('Authorization', `Bearer ${ADMIN_TOKEN}`); // POST /api/admin/submissions
   return fakeRequest(real, headers);
 }
 

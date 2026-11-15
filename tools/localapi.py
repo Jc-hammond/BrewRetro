@@ -412,8 +412,10 @@ class LocalApi:
             self._authorize(req)
             return json_response(200, self._overview())
         if path == "/api/admin/submissions":
-            _allow(req.method, "GET")
+            _allow(req.method, "GET, POST")
             self._authorize(req)
+            if req.method == "POST":
+                return self._submit(req, admin=True)
             return json_response(200, {"submissions": self._summaries()})
         if path == "/api/admin/bans":
             _allow(req.method, "GET, POST")
@@ -466,7 +468,9 @@ class LocalApi:
         day = utc_day(self.now())
         return f"{prefix}:{day}:" + client_day_hash(client, day)
 
-    def _submit(self, req: Request) -> Response:
+    def _submit(self, req: Request, admin: bool = False) -> Response:
+        """`admin` is POST /api/admin/submissions, the same upload from a signed-in admin: it skips
+        the daily limit and is not counted towards it. Every other check holds."""
         # 1. Size guard from Content-Length, before reading anything.
         raw_len = req.headers.get("Content-Length")
         length = int(raw_len) if raw_len is not None and raw_len.strip().isdigit() else -1
@@ -477,7 +481,7 @@ class LocalApi:
         # 2. Rate limit (counted only when a submission is stored).
         limited = ApiError(429, "rate_limited",
                            f"You can send {SUBMISSIONS_PER_DAY} games a day. Please try again tomorrow.")
-        if self.rate.get(self._rate_key(req.client), 0) >= SUBMISSIONS_PER_DAY:
+        if not admin and self.rate.get(self._rate_key(req.client), 0) >= SUBMISSIONS_PER_DAY:
             raise limited
 
         try:
@@ -529,14 +533,15 @@ class LocalApi:
                 raise ApiError(503, "queue_full", "The review queue is full. Please try again in a few days.")
             # Re-check the rate limit under the lock so parallel requests cannot exceed it.
             key = self._rate_key(req.client)
-            if self.rate.get(key, 0) >= SUBMISSIONS_PER_DAY:
+            if not admin and self.rate.get(key, 0) >= SUBMISSIONS_PER_DAY:
                 raise limited
             # 8. Store.
             sub_id = new_submission_id()
             while store.exists(sub_id):
                 sub_id = new_submission_id()
             store.save(build_record(sub_id, iso_timestamp(self.now()), meta, info, len(cover), flags), rom, cover)
-            self.rate[key] = self.rate.get(key, 0) + 1
+            if not admin:
+                self.rate[key] = self.rate.get(key, 0) + 1
         return json_response(201, {"id": sub_id})
 
     # --- POST /api/reports -----------------------------------------------------------------

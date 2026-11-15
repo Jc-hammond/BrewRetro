@@ -45,8 +45,8 @@ export default function register({
     const { env } = makeEnv();
     let r = await call(new Request(ORIGIN + '/api/submissions'), env);
     expectError(r, 405, 'method_not_allowed'); eq(r.res.headers.get('Allow'), 'POST');
-    r = await call(adminRequest('/api/admin/submissions', { method: 'POST' }), env);
-    expectError(r, 405, 'method_not_allowed'); eq(r.res.headers.get('Allow'), 'GET');
+    r = await call(adminRequest('/api/admin/submissions', { method: 'PUT' }), env);
+    expectError(r, 405, 'method_not_allowed'); eq(r.res.headers.get('Allow'), 'GET, POST');
     r = await call(adminRequest('/api/admin/submissions/abcdef-12345678', { method: 'PUT' }), env);
     expectError(r, 405, 'method_not_allowed'); eq(r.res.headers.get('Allow'), 'GET, DELETE');
     r = await call(adminRequest('/api/admin/submissions/abcdef-12345678/rom', { method: 'DELETE' }), env);

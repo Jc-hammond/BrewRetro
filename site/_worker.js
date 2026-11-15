@@ -34,6 +34,7 @@
  *   GET    /api/admin/overview                 admin: { pending, oldestPendingAt, reports, feedback, bans, usage, setup }
  *   DELETE /api/admin/session                  clears the cookie
  *   GET    /api/admin/submissions              admin: { submissions: [summary] }, oldest first
+ *   POST   /api/admin/submissions              admin: POST /api/submissions without the daily limit
  *   GET    /api/admin/submissions/<id>         admin: the stored record
  *   GET    /api/admin/submissions/<id>/rom     admin: ROM bytes
  *   GET    /api/admin/submissions/<id>/cover   admin: cover PNG bytes
@@ -76,7 +77,7 @@ const ROM_MAX_BYTES = 2097152;
 const COVER_MAX_BYTES = 200 * 1024; // "200 KB"
 const COVER_WIDTH = 160;
 const COVER_HEIGHT = 144;
-const RATE_LIMIT_PER_DAY = 5;
+const RATE_LIMIT_PER_DAY = 10;
 const RATE_LIMIT_TTL_SECONDS = 2 * 24 * 60 * 60;
 const QUEUE_MAX = 100;
 // How old a sha: index entry with no submission behind it must be before it is treated as left
@@ -1331,7 +1332,9 @@ function sampleUsage(request, env, ctx, deps) {
 // POST /api/submissions
 // ---------------------------------------------------------------------------------------------
 
-async function handleSubmit(request, env, ctx, deps) {
+// `admin: true` is POST /api/admin/submissions, the same upload from a signed-in admin: it skips
+// the daily limit and is not counted towards it. Every other check, the queue cap included, holds.
+async function handleSubmit(request, env, ctx, deps, { admin = false } = {}) {
   // 1. Size guard before touching the body.
   const lenHeader = request.headers.get('Content-Length');
   const len = lenHeader !== null && /^\d+$/.test(lenHeader.trim()) ? Number(lenHeader.trim()) : NaN;
@@ -1344,9 +1347,9 @@ async function handleSubmit(request, env, ctx, deps) {
 
   // 2. Rate limit (checked here, counted only after a successful store).
   const nowMs = deps.now();
-  const counter = await readDailyCount(kv, request, 'rl', nowMs);
-  if (counter.used >= RATE_LIMIT_PER_DAY) {
-    throw new ApiError(429, 'rate_limited', 'You have reached today\'s limit of 5 submissions. Please try again tomorrow (UTC).');
+  const counter = admin ? null : await readDailyCount(kv, request, 'rl', nowMs);
+  if (counter && counter.used >= RATE_LIMIT_PER_DAY) {
+    throw new ApiError(429, 'rate_limited', `You have reached today's limit of ${RATE_LIMIT_PER_DAY} submissions. Please try again tomorrow (UTC).`);
   }
 
   let form;
@@ -1419,7 +1422,7 @@ async function handleSubmit(request, env, ctx, deps) {
   await kv.put(`cover:${id}`, coverBuf);
   await kv.put(`sha:${sha}`, id);
   await kv.put(`sub:${id}`, JSON.stringify(record), { metadata: summary });
-  await bumpDailyCount(kv, counter);
+  if (counter) await bumpDailyCount(kv, counter);
   notifyOwner(request, env, ctx, deps, { type: 'submission', record });
   return json(201, { id });
 }
@@ -1734,16 +1737,19 @@ async function handleAdminOverview(request, env, deps, rest) {
 }
 
 /** rest: [] for the collection, [id], or [id, 'rom' | 'cover' | 'publish']. */
-async function handleAdminSubmissions(request, env, deps, rest) {
+async function handleAdminSubmissions(request, env, deps, rest, ctx) {
   let allow;
-  if (rest.length === 0) allow = 'GET';
+  if (rest.length === 0) allow = 'GET, POST';
   else if (rest.length === 1) allow = 'GET, DELETE';
   else if (rest.length === 2 && (rest[1] === 'rom' || rest[1] === 'cover')) allow = 'GET';
   else if (rest.length === 2 && rest[1] === 'publish') allow = 'POST';
   else throw notFound();
   const kv = await openAdmin(request, env, deps, allow);
 
-  if (rest.length === 0) return json(200, { submissions: await listSubmissions(kv) });
+  if (rest.length === 0) {
+    if (request.method === 'POST') return handleSubmit(request, env, ctx, deps, { admin: true });
+    return json(200, { submissions: await listSubmissions(kv) });
+  }
 
   const id = rest[0];
   if (!isValidId(id)) throw notFound(); // checked before any KV access
@@ -2462,7 +2468,7 @@ function dispatchApi(request, env, ctx, deps, path) {
     const [name, ...rest] = path.slice(ADMIN_PREFIX.length).split('/');
     const handler = ownRoute(ADMIN_ROUTES, name);
     if (!handler || rest.some((s) => s === '')) throw notFound();
-    return handler(request, env, deps, rest);
+    return handler(request, env, deps, rest, ctx);
   }
   throw notFound();
 }

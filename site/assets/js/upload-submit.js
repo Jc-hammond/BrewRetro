@@ -9,6 +9,9 @@ import { CONTACT_EMAIL, mailto } from './site.js';
 import { FIELDS } from './upload-details.js';
 
 const API_URL = 'api/submissions';
+// The same upload for a signed-in admin, which has no daily limit. The sign-in cookie exists only
+// on the admin site and only under api/admin, so this is tried when the daily limit refuses.
+const ADMIN_API_URL = 'api/admin/submissions';
 
 // On localhost, ?stub=<code> swaps in a fake API (see dev/upload-stub.js).
 const params = new URLSearchParams(location.search);
@@ -143,6 +146,14 @@ export async function sendSubmission({ romBytes, coverBytes, meta, honeypot }) {
   }
   let data = null;
   try { data = await res.json(); } catch { data = null; }
+  if (res.status === 429 && !stub) {
+    // Anyone who is not a signed-in admin gets a refusal here, and is told about the limit.
+    try {
+      const again = await fetch(ADMIN_API_URL, { method: 'POST', body: fd });
+      const body = await again.json();
+      if (again.status === 201 && body && typeof body.id === 'string') { res = again; data = body; }
+    } catch { /* keep the first answer */ }
+  }
   setSending('');
 
   if (res.status === 201 && data && typeof data.id === 'string') return { id: data.id };

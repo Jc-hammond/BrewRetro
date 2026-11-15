@@ -73,7 +73,8 @@ the fields above), `website` (honeypot text field).
 
 Order of checks and results:
 1. `Content-Length` missing or over 3 MiB → 413 `too_large` (do not read the body).
-2. Per-client rate limit: at most 5 accepted submissions per UTC day per client → 429 `rate_limited`.
+2. Per-client rate limit: at most 10 accepted submissions per UTC day per client → 429 `rate_limited`.
+   `POST /api/admin/submissions` (admin token or sign-in) is the same upload without this limit.
    Client = `CF-Connecting-IP`; store only a SHA-256 of `ip + day` in the key, never the raw IP.
 3. Honeypot `website` non-empty → respond exactly like success (201 with a random id) and store nothing.
 4. Parse and validate `meta` → 400 `invalid_field` with `field`.

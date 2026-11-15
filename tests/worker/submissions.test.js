@@ -256,11 +256,12 @@ export default function register({
     eq(kv.keysWith('sub:').length, 100);
   });
 
-  test('rate limit: 6th accepted submission of a UTC day -> 429; resets next day', async () => {
+  test('rate limit: 11th accepted submission of a UTC day -> 429; resets next day', async () => {
     const { env, clock } = makeEnv();
-    for (let i = 0; i < 5; i++) await submitOk(env, clock, { rom: makeRom({ seed: 100 + i }) });
+    for (let i = 0; i < 10; i++) await submitOk(env, clock, { rom: makeRom({ seed: 100 + i }) });
     const r = await call(await submitRequest({ rom: makeRom({ seed: 200 }) }), env, { clock });
     expectError(r, 429, 'rate_limited', null);
+    eq(r.body.error.message, "You have reached today's limit of 10 submissions. Please try again tomorrow (UTC).");
     // Another client is unaffected.
     await submitOk(env, clock, { rom: makeRom({ seed: 201 }), ip: '198.51.100.20' });
     // Next UTC day (clock moves past midnight).
@@ -274,10 +275,32 @@ export default function register({
       expectError(await call(await submitRequest({ meta: goodMeta({ title: '' }) }), env, { clock }), 400, 'invalid_field', 'title');
     }
     for (let i = 0; i < 3; i++) eq((await call(await submitRequest({ website: 'bot' }), env, { clock })).status, 201);
-    for (let i = 0; i < 5; i++) await submitOk(env, clock, { rom: makeRom({ seed: 300 + i }) });
+    for (let i = 0; i < 10; i++) await submitOk(env, clock, { rom: makeRom({ seed: 300 + i }) });
     // Now limited: even an invalid request or a honeypot gets 429 (check comes first).
     expectError(await call(await submitRequest({ meta: goodMeta({ title: '' }) }), env, { clock }), 429, 'rate_limited');
     expectError(await call(await submitRequest({ website: 'bot' }), env, { clock }), 429, 'rate_limited');
+  });
+
+  test('admin upload: no daily limit, not counted, token required, other checks hold', async () => {
+    const { env, clock } = makeEnv();
+    const kv = env.SUBMISSIONS;
+    // Twelve from an admin, then the same connection still has its own ten.
+    for (let i = 0; i < 12; i++) {
+      eq((await call(await submitRequest({ rom: makeRom({ seed: 2000 + i }), admin: true }), env, { clock })).status, 201);
+    }
+    eq(kv.keysWith('rl:').length, 0, 'admin uploads are not counted');
+    for (let i = 0; i < 10; i++) await submitOk(env, clock, { rom: makeRom({ seed: 2100 + i }) });
+    expectError(await call(await submitRequest({ rom: makeRom({ seed: 2200 }) }), env, { clock }), 429, 'rate_limited');
+    eq((await call(await submitRequest({ rom: makeRom({ seed: 2201 }), admin: true }), env, { clock })).status, 201);
+    eq(kv.keysWith('sub:').length, 23);
+    // The same request without the token is refused, and stores nothing.
+    const anon = await submitRequest({ rom: makeRom({ seed: 2202 }) });
+    const noToken = new Request(ORIGIN + '/api/admin/submissions', { method: 'POST', body: await anon.arrayBuffer(), headers: { 'Content-Type': anon.headers.get('Content-Type') } });
+    expectError(await call(noToken, env, { clock }), 401, 'unauthorized');
+    // Validation and duplicates still apply.
+    expectError(await call(await submitRequest({ meta: goodMeta({ title: '' }), admin: true }), env, { clock }), 400, 'invalid_field', 'title');
+    expectError(await call(await submitRequest({ rom: makeRom({ seed: 2201 }), admin: true }), env, { clock }), 409, 'duplicate', 'rom');
+    eq(kv.keysWith('sub:').length, 23);
   });
 
   test('rate-limit counter expires after its 2-day TTL', async () => {

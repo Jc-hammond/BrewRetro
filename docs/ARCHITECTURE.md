@@ -145,8 +145,9 @@ Other `/api/` paths: 404 `not_found`. Wrong method: 405 `method_not_allowed` wit
 Unexpected failures: 500 `internal` with a generic message (details go to the log).
 
 **Submissions**, checked in this order: `Content-Length` missing or over 3 MiB → 413 `too_large`
-(body not read); `SUBMISSIONS` unbound → 503 `storage_unavailable`; 5 accepted submissions per
-client per UTC day → 429 `rate_limited`; unparsable multipart → 400 `invalid_field`; honeypot
+(body not read); `SUBMISSIONS` unbound → 503 `storage_unavailable`; 10 accepted submissions per
+client per UTC day → 429 `rate_limited` (a signed-in admin's `POST /api/admin/submissions` is the
+same upload without this limit or its counter; the upload page retries there after a 429); unparsable multipart → 400 `invalid_field`; honeypot
 filled → a fake 201 (nothing stored or counted); `meta` fields, one at a time in form order, each
 with the text rules below → 400 `invalid_field` or `content_rejected` with the field; ROM → 400
 `invalid_rom`; a blocked word in the ROM's header title → 400 `content_rejected`, field `rom`; ROM

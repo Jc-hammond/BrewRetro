@@ -239,11 +239,14 @@ class SubmitTests(ApiServerCase):
         self.assertEqual(len(self.pending_ids()), 1)
 
     def test_rate_limit_per_client_per_day(self):
-        for i in range(5):
+        for i in range(10):
             self.assertEqual(self.submit(rom=make_rom(seed=700 + i))[0], 201)
         status, _, data = self.submit(rom=make_rom(seed=799))
         self.assertEqual(status, 429)
         self.assertEqual(err(data), ("rate_limited", None))
+        # a signed-in admin is not limited, and without the token that route is closed
+        self.assertEqual(self.submit(rom=make_rom(seed=798), admin=True)[0], 201)
+        self.assertEqual(self.call("POST", "/api/admin/submissions", token=None, body=b"")[0], 401)
         # rate limit is checked before the body is validated
         status, _, data = self.submit(meta=b"garbage")
         self.assertEqual(status, 429)
@@ -271,7 +274,7 @@ class SubmitTests(ApiServerCase):
             ("GET", "/api/", 404, "not_found"),
             ("GET", "/api/submissions", 405, "method_not_allowed"),
             ("PUT", "/api/submissions", 405, "method_not_allowed"),
-            ("POST", "/api/admin/submissions", 405, "method_not_allowed"),
+            ("PUT", "/api/admin/submissions", 405, "method_not_allowed"),
             ("POST", "/api/admin/submissions/abcdef-01234567", 405, "method_not_allowed"),
             ("DELETE", "/api/admin/submissions/abcdef-01234567/rom", 405, "method_not_allowed"),
             ("GET", "/api/admin/submissions/abcdef-01234567/other", 404, "not_found"),

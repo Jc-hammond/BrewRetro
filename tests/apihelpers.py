@@ -104,8 +104,9 @@ class ApiServerCase(TempDirTestCase):
 
     def submit(self, meta: Any = None, rom: Optional[bytes] = None, cover: Optional[bytes] = None,
                website: str = "", ip: str = "203.0.113.7", extra: Optional[List[Tuple[str, bytes, Optional[str]]]] = None,
-               omit: Tuple[str, ...] = ()) -> Tuple[int, Dict[str, str], Any]:
-        """POST /api/submissions; meta may be a dict or raw bytes."""
+               omit: Tuple[str, ...] = (), admin: bool = False) -> Tuple[int, Dict[str, str], Any]:
+        """POST /api/submissions (or, for `admin`, /api/admin/submissions with the token); meta may
+        be a dict or raw bytes."""
         meta_bytes = meta if isinstance(meta, bytes) else json.dumps(good_meta() if meta is None else meta).encode()
         parts = [
             ("meta", meta_bytes, None),
@@ -115,7 +116,8 @@ class ApiServerCase(TempDirTestCase):
         ] + (extra or [])
         parts = [p for p in parts if p[0] not in omit]
         ctype, body = multipart(parts)
-        return self.call("POST", "/api/submissions", token=None, body=body,
+        return self.call("POST", "/api/admin/submissions" if admin else "/api/submissions",
+                         token=TOKEN if admin else None, body=body,
                          headers={"Content-Type": ctype, "CF-Connecting-IP": ip})
 
     def pending_ids(self) -> List[str]:
