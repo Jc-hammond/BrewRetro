@@ -2,6 +2,96 @@
   "version": 1,
   "games": [
     {
+      "slug": "parcel-panic",
+      "title": "Parcel Panic",
+      "description": "Run a four-lane sorting line. Send parcels down the right lane and catch the returns before they pile up, for three rounds.",
+      "creator": { "name": "Nirmal Utwani", "url": "https://github.com/nirmal91/chromatic-modretro-games" },
+      "tags": ["arcade", "action"],
+      "addedAt": "2026-11-15",
+      "rom": {
+        "path": "games/parcel-panic/parcel-panic.gbc",
+        "sizeBytes": 32768,
+        "sha256": "55139db19b789ea4af1ee8d0d84cf7cfd891106b13dfda33f86a1fcd2b42a97d",
+        "cgb": "only"
+      },
+      "cover": "games/parcel-panic/cover.png",
+      "sourceUrl": "https://github.com/nirmal91/chromatic-modretro-games/tree/HEAD/games/arcade-five",
+      "license": "MIT",
+      "verifiedOnChromatic": false
+    },
+    {
+      "slug": "lost-drones",
+      "title": "Lost Drones",
+      "description": "Pick up three stray drones and escort them to the gate. Dash out of trouble and drop a decoy when the hunters close in.",
+      "creator": { "name": "Nirmal Utwani", "url": "https://github.com/nirmal91/chromatic-modretro-games" },
+      "tags": ["arcade", "action"],
+      "addedAt": "2026-11-15",
+      "rom": {
+        "path": "games/lost-drones/lost-drones.gbc",
+        "sizeBytes": 32768,
+        "sha256": "b4e3e26aefc9fe81530288934c59cac74bd5eb6d8f4e5be3f0be87a5a7b6f0d4",
+        "cgb": "only"
+      },
+      "cover": "games/lost-drones/cover.png",
+      "sourceUrl": "https://github.com/nirmal91/chromatic-modretro-games/tree/HEAD/games/arcade-five",
+      "license": "MIT",
+      "verifiedOnChromatic": false
+    },
+    {
+      "slug": "airlock-alert",
+      "title": "Airlock Alert",
+      "description": "Guard the station doors through three shifts. Scan who is coming, shoot the raiders, and spare the friendlies.",
+      "creator": { "name": "Nirmal Utwani", "url": "https://github.com/nirmal91/chromatic-modretro-games" },
+      "tags": ["arcade", "shooter"],
+      "addedAt": "2026-11-15",
+      "rom": {
+        "path": "games/airlock-alert/airlock-alert.gbc",
+        "sizeBytes": 32768,
+        "sha256": "e60aa97af65c95323af54c619f265761ddde0abe028bbfcbfd94505496688df4",
+        "cgb": "only"
+      },
+      "cover": "games/airlock-alert/cover.png",
+      "sourceUrl": "https://github.com/nirmal91/chromatic-modretro-games/tree/HEAD/games/arcade-five",
+      "license": "MIT",
+      "verifiedOnChromatic": false
+    },
+    {
+      "slug": "pocket-jumper",
+      "title": "Pocket Jumper",
+      "description": "A tiny red explorer crosses four stretches of floating ledges, gaps and purple critters. Collect twenty coins, bounce on critters, and reach the flag.",
+      "creator": { "name": "Nirmal Utwani", "url": "https://github.com/nirmal91/chromatic-modretro-games" },
+      "tags": ["platformer", "adventure"],
+      "addedAt": "2026-11-15",
+      "rom": {
+        "path": "games/pocket-jumper/pocket-jumper.gbc",
+        "sizeBytes": 32768,
+        "sha256": "9b9daa83e43624c915bc433b33cbcbd06857b1cca39f1c88b0c37146cab02f23",
+        "cgb": "only"
+      },
+      "cover": "games/pocket-jumper/cover.png",
+      "sourceUrl": "https://github.com/nirmal91/chromatic-modretro-games/tree/HEAD/games/pocket-jumper",
+      "license": "MIT",
+      "verifiedOnChromatic": false
+    },
+    {
+      "slug": "water-rings",
+      "title": "Water Rings",
+      "description": "A calm pocket water toy. Pump the two jets to float eight rings, tilt the tank to steer them, and let them sink onto the pegs. Land all eight to win.",
+      "creator": { "name": "Nirmal Utwani", "url": "https://github.com/nirmal91/chromatic-modretro-games" },
+      "tags": ["puzzle", "other"],
+      "addedAt": "2026-11-15",
+      "rom": {
+        "path": "games/water-rings/water-rings.gbc",
+        "sizeBytes": 32768,
+        "sha256": "8132d4ac2c893e3d6e87a8ec101421ea6423dd11a24264c35104ee1f33adc0de",
+        "cgb": "enhanced"
+      },
+      "cover": "games/water-rings/cover.png",
+      "sourceUrl": "https://github.com/nirmal91/chromatic-modretro-games/tree/HEAD/games/water-rings",
+      "license": "MIT",
+      "verifiedOnChromatic": false
+    },
+    {
       "slug": "meteor-mayhem",
       "title": "Meteor Mayhem",
       "description": "A fast arcade shooter: dodge incoming rocks, blast drones, chain kills, dash through danger, and defeat the final boss.",
