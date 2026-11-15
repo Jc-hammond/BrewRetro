@@ -3,7 +3,7 @@
    (an LED that is lit means something is on or waiting, an LCD shows a number or a state), and
    each fact is said once, where it is needed.
 
-   1. Tokens          5. Queue (the shelf)       9. Dialogs
+   1. Tokens          5. Queue and Library       9. Dialogs
    2. Frame           6. Review desk            10. States, skeletons, motion
    3. Sign-in door    7. Decision bar
    4. Home            8. Reports and bans */
@@ -117,11 +117,15 @@
 .key-button:hover { background: var(--sunk); }
 .key-button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--line-strong); }
 @media (max-width: 719px) {
-  /* Phones: brand and tools on the first row, the four tabs spread across the second. */
+  /* Phones: brand and tools on the first row, the five tabs spread across the second. */
   .admin-nav { order: 3; flex: 1 0 calc(100% + 2 * var(--gutter)); margin: 0 calc(-1 * var(--gutter)); border-top: 1px solid var(--line); }
   .admin-nav ul { justify-content: space-around; }
   .admin-nav a { padding: 10px 6px 12px; letter-spacing: 0.06em; }
   .admin-tools { margin-left: auto; }
+}
+@media (max-width: 419px) {
+  /* The narrowest phones: five tabs and two counts still fit one row, at full height. */
+  .admin-nav a { gap: 4px; padding-inline: 3px; letter-spacing: 0.02em; }
 }
 
 /* The toast: what just happened. Fixed (nothing below it moves): across the top on phones,
@@ -424,7 +428,7 @@
 .setup-text { grid-column: 2; color: var(--muted); font-size: var(--fs-small); }
 
 
-/* ========== 5. Queue: the waiting games as cartridges on a shelf ========== */
+/* ========== 5. Queue and Library: games as cartridges on a shelf ========== */
 
 .shelf {
   display: grid;
@@ -456,6 +460,24 @@
   .shelf-item { grid-template-columns: 160px minmax(0, 1fr); align-items: center; column-gap: 16px; }
   .shelf-meta { flex-direction: column; align-items: flex-start; margin: 0; }
   .shelf .cart-title { font-size: var(--fs-lead); }
+}
+/* The Library: the URL name (a link to the public page) and Remove under each cartridge. */
+/* Stacked, so a long URL name never pushes Remove onto a line of its own on some cards only. */
+.library-meta { flex-direction: column; align-items: flex-start; gap: 4px; }
+.library-link {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 40px;
+  color: var(--ink);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+.library-link code { min-width: 0; overflow-wrap: anywhere; }
+.library-link span[aria-hidden] { margin-left: 0.3em; } /* the arrow: a flex item's leading space would collapse */
+@media (max-width: 559px) {
+  .library-meta { gap: 8px; }
+  .library-meta .btn { min-width: 96px; }
 }
 
 
@@ -756,6 +778,10 @@
 .admin-dialog h2 { margin: 0 0 8px; font: 800 1.7rem/1 var(--display); font-stretch: condensed; text-transform: uppercase; overflow-wrap: anywhere; }
 .admin-dialog #confirm-text { margin-bottom: 20px; color: var(--muted); }
 .admin-dialog .field { margin-bottom: 20px; }
+/* A tick box (Remove's "also ban"): the whole label is the target, at least 44px tall. */
+.admin-dialog .field-check { align-items: center; gap: 0 12px; }
+.admin-dialog .field-check > label { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+.admin-dialog .field-check + .field { margin-top: -8px; }
 .admin-dialog .actions { justify-content: flex-end; gap: 12px; }
 .help-dialog { width: min(820px, calc(100% - 2 * var(--gutter))); }
 .help-cols { display: grid; gap: 8px 32px; margin-bottom: 16px; }
@@ -777,7 +803,7 @@
 
 /* Touch screens: the small targets grow from 40px to a fingertip's 44px. */
 @media (pointer: coarse) {
-  .btn-small, .admin-tools .btn, .crumb, .callout-jump, .ban-hash summary { min-height: 44px; }
+  .btn-small, .admin-tools .btn, .crumb, .callout-jump, .ban-hash summary, .library-link { min-height: 44px; }
   .key-button, .toast-close { width: 44px; height: 44px; }
 }
 

@@ -45,8 +45,10 @@ Without `--cover` a placeholder cover is generated from the ROM's hash. See `--h
 
 Tags: action, adventure, arcade, platformer, puzzle, racing, rpg, shooter, sports, strategy, other.
 
-To remove one: `python3 tools/remove_game.py <slug> --dry-run`, then `--yes`; it then prints the
-`review.py ban <sha256>` command that stops the same ROM being submitted again. To inspect a ROM:
+To remove one, press **Remove** beside it under **Library** on the admin page (below): one commit,
+like Approve & publish, and it can ban the ROM too. Offline, `python3 tools/remove_game.py <slug>
+--dry-run`, then `--yes`, then commit and push; it prints the `review.py ban <sha256>` command that
+stops the same ROM being submitted again. To inspect a ROM:
 `python3 tools/gbrom.py game.gbc`. To check the catalog: `python3 tools/validate.py`.
 
 ### Review submissions
@@ -66,8 +68,10 @@ anything flagged called out on top. Then, in the bar at the bottom:
   (with a private note for the ban list).
 
 Every action asks first; then the desk moves on to the next waiting game. Press `?` for keyboard
-shortcuts. Reports shows open reports (open one for the details, the live game and how to take a
-game down; dismiss it when dealt with); Bans lists banned ROMs and lifts bans.
+shortcuts. Reports shows open reports (open one for the details, the live game and Remove game;
+dismiss it when dealt with); Bans lists banned ROMs and lifts bans. **Library** shows the live
+games; **Remove** takes one out as one commit (it leaves the site a minute or two later; its plays
+and likes are kept) and, if you tick the box, bans its ROM as well.
 
 New submissions and reports, and the daily request limit filling up, can be emailed to you (see
 One-time Cloudflare setup). The same work is still possible from the command line:
@@ -108,8 +112,9 @@ SHA-256, so the same file is refused with `rom_banned` from then on. `bans` list
 **Reports.** Visitors can report a game from its page (it doesn't work, it isn't the uploader's
 own work, it's offensive, something else). `reports` lists the open ones, oldest first;
 `report <id>` shows one, including the reporter's email if they left one (private, never
-published); `dismiss <id> --yes` deletes it once dealt with. To take a game down, run
-`remove_game.py`, ban its ROM, package and deploy.
+published); `dismiss <id> --yes` deletes it once dealt with. To take a game down, press Remove
+game on the report (or Remove under Library); without the admin page, run `remove_game.py`, ban
+its ROM, commit and push.
 
 To try the whole flow locally, run `python3 tools/serve.py`, submit a game on
 http://127.0.0.1:8000/upload.html, then use `BREW_RETRO_URL=http://127.0.0.1:8000
@@ -156,10 +161,10 @@ Variables and Secrets), for Production and Preview if you use it:
 4. **Custom domains** `playbrewretro.com` and `admin.playbrewretro.com` (Custom domains tab), and
    the plain variable **`ADMIN_HOST`** = `admin.playbrewretro.com`, so the admin page and its
    sign-in exist only there.
-5. **Publishing** from the admin page: a fine-grained GitHub token for this repository only with
+5. **Publishing** (and removing) from the admin page: a fine-grained GitHub token for this repository only with
    Contents: Read and write, as secret **`GITHUB_TOKEN`**, and plain variable **`GITHUB_REPO`** =
    `Jc-hammond/BrewRetro` (and **`GITHUB_BRANCH`** if it isn't `main`). Without them the page
-   still reviews and rejects, and says publishing isn't set up.
+   still reviews and rejects, and says publishing isn't set up (Remove is off too).
 6. **Email** (optional, all four or none): secret **`EMAIL_API_TOKEN`** (the provider's API key)
    and plain variables **`EMAIL_API_URL`** (for Resend `https://api.resend.com/emails`; Cloudflare
    Email Service, a paid feature, is
@@ -189,7 +194,7 @@ http://localhost:8131/tests/worker/index.html; the page title reads `PASS n/n` w
 `tests/moderation-cases.json` holds text cases (with harmless placeholder words) that both the
 worker tests and the Python tests run, so the two copies of the word matcher cannot drift;
 `tests/admin-cases.json` does the same for publishing (the exact `games.json` text and files a
-submission must become) and the sign-in cookie.
+submission must become), removing (the `games.json` text a removal leaves) and the sign-in cookie.
 
 ## Content rule
 

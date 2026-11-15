@@ -15,7 +15,7 @@ Both are custom domains of one Cloudflare Pages project (`brewretro`, also at `b
 | `site/_routes.json` | Which paths run the worker: `/api/*`, `/admin`, `/admin/*` and `/_worker.js`. Everything else is served as a static file without running it. |
 | `site/_headers` | Response headers for static files: a one-day `Cache-Control` for `/games/*` and `/vendor/*`. |
 | `site/manifest.webmanifest` | Home-screen app setup: added to a phone's home screen, the site opens full screen under its own icon. The public pages link it and `assets/img/apple-touch-icon.png`. The PNG icons are drawn by `tools/make_icons.py` (phones cannot use the SVG favicon). There is no service worker, so it needs a connection. The admin page has its own `site/admin/manifest.webmanifest` (scope `/admin/`, a yellow cartridge icon), so it installs as a separate app. |
-| `site/admin/` | The admin page, a review desk (`admin/index.html` and its modules): sign in, home overview, the queue, play, publish, reject, reports, bans. |
+| `site/admin/` | The admin page, a review desk (`admin/index.html` and its modules): sign in, home overview, the queue, play, publish, reject, reports, bans, the live library (remove a game). |
 | `site/games.json`, `site/games/<slug>/` | The catalog and each game's `<slug>.gbc` and `cover.png`. |
 | `site/play/` | The player, `play/index.html`: a handheld-shaped frame around the binjgb emulator. Built to be iframed. |
 | `site/assets/` | CSS, the site's JavaScript and the icon. `assets/js/dev/` holds test-only stand-ins that are served locally but never deployed. |
@@ -126,6 +126,7 @@ single field is at fault.
 | `GET /api/admin/submissions/<id>/cover` | admin | Cover bytes, `image/png`. |
 | `DELETE /api/admin/submissions/<id>` | admin | Remove a submission and its keys. `200 { "deleted": true }`. |
 | `POST /api/admin/submissions/<id>/publish` | admin | Optional JSON `{ slug?, addedAt? }` → one commit on GitHub, then the submission is deleted. `200 { published: true, slug, commit, alreadyPublished }`. |
+| `DELETE /api/admin/games/<slug>` | admin | Optional JSON `{ ban?, reason? }` → one commit on GitHub that takes a live game out (its entry and its `site/games/<slug>/` files), then, with `ban: true`, its ROM is banned. `200 { removed: true, slug, title, commit, banned }`. |
 | `GET /api/admin/bans` | admin | `{ bans: [{ sha256, at, reason }] }` (`reason` null when none), oldest first. |
 | `POST /api/admin/bans` | admin | JSON `{ sha256, reason? }` (reason at most 200 characters) → `{ "banned": true }`; banning again overwrites. |
 | `DELETE /api/admin/bans/<sha256>` | admin | Lift a ban → `{ "deleted": true }`; 404 when absent. |
@@ -200,8 +201,8 @@ is not the admin token." (never the token, no delay). Success sets
 Path=/api/admin; Max-Age=604800; HttpOnly; Secure; SameSite=Strict` (no `Secure` only for plain
 `http://` to `localhost`, `127.0.0.1` or `[::1]`). A cookie is valid until its expiry, if that is
 no more than 7 days ahead, and only while `ADMIN_TOKEN` is unchanged: rotating the token signs
-everyone out. The page never sees the token after sign-in: the cookie is HttpOnly and nothing is
-kept in `localStorage` or `sessionStorage`.
+everyone out. The page never sees the token after sign-in: the cookie is HttpOnly and the token is
+never kept in `localStorage` or `sessionStorage`.
 
 **Publishing** (`POST /api/admin/submissions/<id>/publish`) writes exactly what
 `review.py approve` (that is, `add_game.py`) writes: `site/games/<slug>/<slug>.gbc`,
@@ -233,6 +234,27 @@ commit like any push. `tests/admin-cases.json` holds submission records with the
 `games.json` text and files they must produce; the worker tests (through a fake GitHub) and the
 Python tests (`add_game.py` and the local API) both run them, and the resulting catalogs pass
 `validate.py`.
+
+**Removing** (`DELETE /api/admin/games/<slug>`) writes exactly what `remove_game.py <slug> --yes`
+writes: the entry taken out of `site/games.json` as a text edit (`catalog.py` `remove_entry`, ported
+as `removeEntry`, every other byte unchanged, checked by parsing the result) and every file under
+`site/games/<slug>/` deleted. Checks, in order: the admin checks (method, token, storage); the slug
+of the slug shape (else 400 `invalid_field`, field `slug`, no GitHub call); `GITHUB_TOKEN` and a
+well-formed `GITHUB_REPO` (else 503 `publish_disabled`); the body (at most 1 KB, only `ban`, a
+boolean, and `reason`, as for bans; an empty DELETE is `{}`) → 400 `invalid_field`. Then through
+the same GitHub calls as publishing: the branch, its commit and tree, `site/games.json` **from that
+commit**; a slug not in it → 404 `unknown_game` (so a retry after a removal that landed commits
+nothing); the folder listed at that commit (subfolders too; none is fine); one tree on the base tree
+with the new `games.json` and `sha: null` for each file; one commit (`Remove <title> by <creator>`
+plus a line naming the admin page); the branch moved **without force** (409 `publish_conflict` if
+it moved, nothing removed). Failures and an uneditable catalog are 502 `publish_failed`, as for
+publishing. Only after the branch has moved, and only with `ban: true` and a well-formed `sha256` in
+the entry, is the ROM banned (`ban:<sha256>`, as `POST /api/admin/bans`); a ban that fails then is
+logged and answered `banned: false`, the game stays removed. Play counts and likes in D1 are kept:
+the public pages show only catalog games, and publishing the game again under the same URL name
+brings them back. `tests/admin-cases.json` holds removals with the exact `games.json` text they
+leave; the worker tests and the Python tests (`catalog.py`, `remove_game.py` and the local API) run
+them.
 
 **Telling the owner.** `notifyOwner()` in the worker is the one place that decides what is sent,
 always in `ctx.waitUntil` (a failure is logged, never fails the request):
@@ -306,7 +328,7 @@ Every SQL statement lives between `/* SQL:BEGIN */` and `/* SQL:END */` in `_wor
 `play_marks` and `rate_limits` rows older than 2 days are pruned at most once an hour per isolate.
 
 **Browser storage** (same origin; every access guarded). The keys are defined in
-`site/assets/js/contract.js` and `site/play/config.js`:
+`site/assets/js/contract.js` and `site/play/config.js` (the admin page's one in `site/admin/library.js`):
 
 | Key | Where | Value |
 |---|---|---|
@@ -314,6 +336,7 @@ Every SQL statement lives between `/* SQL:BEGIN */` and `/* SQL:END */` in `_wor
 | `brew-retro:likes` | localStorage | JSON array of liked slugs. |
 | `brew-retro:shell` | localStorage | Shell colour id: `wave` (default), `inferno`, `leaf`, `bubblegum`, `volt`, `midnight`. Also the site's accent; changes spread by `storage` events. |
 | `brew-retro-upload-draft` | sessionStorage | The upload form's text fields, tags and "played on a Chromatic" tick, so a reload loses nothing. |
+| `brew-retro-admin:removed` | sessionStorage | The admin page only (`site/admin/library.js`): `{ <slug>: <ms> }` for games removed from this tab in the last 10 minutes, left out while the deployed `games.json` catches up. |
 | IndexedDB `brew-retro-player`, store `saves` | IndexedDB | Battery saves keyed by ROM sha256, with `brew-retro-save:<sha256>` in localStorage as the fallback. |
 
 ## Pages and the player
@@ -325,7 +348,7 @@ Every SQL statement lives between `/* SQL:BEGIN */` and `/* SQL:END */` in `_wor
 | `upload.html` | Submit a game in four steps shown as LEDs (insert the ROM, play it and print a cover, write the label, send), with a live cartridge preview. |
 | `about.html`, `404.html` | About and rules; not found. |
 | `play/index.html?g=<slug>` | The player, also the public embed URL. |
-| `admin/` (on `ADMIN_HOST`) | The admin page, `noindex`. Views by hash: `#home` (default), `#submissions` (the queue), `#review` (the oldest waiting game), `#submission/<id>` (the review desk), `#reports`, `#reports/<id>`, `#bans`. |
+| `admin/` (on `ADMIN_HOST`) | The admin page, `noindex`. Views by hash: `#home` (default), `#submissions` (the queue), `#review` (the oldest waiting game), `#submission/<id>` (the review desk), `#reports`, `#reports/<id>`, `#bans`, `#library`. |
 
 **The admin page** is a review desk for one owner (`site/admin/`, `admin.css` over `site.css`;
 `admin.js` routes by hash and names every module). On load it asks `GET api/admin/session` and
@@ -359,12 +382,21 @@ the door again with a note, and signing in returns to the same view.
   how many are left; an empty queue shows the all-clear.
 - **Reports** (`reports.js`): cards with the game's cover and title from the live catalog, the
   reason as a word badge and when; one report shows the reason badge, the details, the private
-  email, Open the live game, Dismiss, and the exact steps to take a game down
-  (`tools/remove_game.py`, ban, push), since removal edits the repository.
+  email, Open the live game, Remove game (the Library's dialog) and Dismiss. With publishing off,
+  Remove game is replaced by the exact steps to take a game down (`tools/remove_game.py`, ban, push).
 - **Bans** (`bans.js`): what was banned (the note kept with it, the live game it matches, or the
   start of its hash), when, the full hash on demand, and Unban.
+- **Library** (`games.js`): the live games from `../games.json` as the queue's cartridges, newest
+  first, each with its URL name (a link to its public page) and **Remove**. Remove asks in the
+  dialog what happens (it leaves the library in about a minute; its files can stay cached for up to
+  a day; plays and likes are kept; only publishing it again brings it back), with an unticked box to
+  ban the ROM as well and a note for Bans prefilled as Reject & ban's. The deployed `games.json`
+  lags a commit, so `library.js` remembers games removed from this tab for 10 minutes
+  (sessionStorage) and leaves them out of every view, and publishing a URL name again forgets it.
+  With publishing off, Remove looks disabled, says why in its tooltip, and names the
+  `remove_game.py` command when pressed, as Approve & publish does.
 
-Keyboard (`keys.js`, listed in the `?` dialog): `1`–`4` switch tabs; on the desk `J`/`K` next and
+Keyboard (`keys.js`, listed in the `?` dialog): `1`–`5` switch tabs (Home, Queue, Reports, Bans, Library); on the desk `J`/`K` next and
 previous, `P` gives the keyboard to the game, `U` the URL name, `A` approve, `R` reject, `B` reject
 and ban; on a report `O` opens the live game and `D` dismisses. They never fire while typing, with
 a modifier held or while a dialog is open, and the actions still confirm. Every submitted text goes
@@ -406,6 +438,7 @@ sits in a named constant block that points at the others; change them together.
 | Look-alikes, suffixes, link shorteners, report and ban limits | `site/_worker.js` (constants), `tools/rules.py` |
 | Admin session (cookie name, HMAC label, 7 days, body limits) | `site/_worker.js` (constants), `tools/rules.py`; `tests/admin-cases.json` holds a cookie value both check |
 | Publishing: slug rule, entry fields and order, the `games.json` text edit, re-checking the record | `tools/add_game.py` + `tools/catalog.py` + `submission.record_meta` (source of truth), `site/_worker.js` ("POST …/publish" section), `tools/localapi.py`; all run `tests/admin-cases.json`. The admin page's live URL name (`site/admin/slug.js` `slugify`) is checked against the worker's in `tests/worker/publish.test.js` |
+| Removing: the `games.json` text edit and which files go | `tools/catalog.py` `remove_entry` + `tools/remove_game.py` (source of truth), `site/_worker.js` (`removeEntry`, "DELETE /api/admin/games" section), `tools/localapi.py`; all run the `removals` in `tests/admin-cases.json` |
 | The daily request limit (100,000) behind the meter and alerts | `site/_worker.js` (`DAILY_REQUEST_LIMIT`), `tools/rules.py`; `tests/test_localapi.py` checks they agree |
 
 The catalog rules (8 MiB ROMs, `http:` links) are deliberately looser than the upload rules (2 MiB, `https:` only).
@@ -416,7 +449,7 @@ The catalog rules (8 MiB ROMs, `http:` links) are deliberately looser than the u
 |---|---|
 | `tools/validate.py` | Check the catalog and its files; exit 1 on any error. |
 | `tools/add_game.py` | Add a ROM to the catalog (all checks first, `--dry-run`). |
-| `tools/remove_game.py` | Remove a game's entry and folder; prints the `review.py ban` command for its ROM. |
+| `tools/remove_game.py` | Remove a game's entry and folder; prints the `review.py ban` command for its ROM. The offline way: the admin page's Library (Remove) is the usual one. |
 | `tools/gbrom.py` | Inspect ROM headers. |
 | `tools/review.py` | List, show, fetch, approve or reject (optionally banning) submissions, manage ROM bans, and read and dismiss reports on any deployment, using `BREW_RETRO_URL` and `BREW_RETRO_ADMIN_TOKEN`. The admin page does the same in a browser; `review.py` stays for scripting and for approving without GitHub. |
 | `tools/package.py` | Validate, then write what is deployed: `dist/` for the automatic build, or a zip. |
@@ -441,6 +474,7 @@ placeholder covers). Every CLI takes `--site-dir`, prints errors to stderr and e
 | secret `ADMIN_TOKEN` | env `BREW_RETRO_ADMIN_TOKEN`, default `dev-token-local-only` |
 | var `ADMIN_HOST` | `serve.py --admin-host NAME` (default: the admin page on every host) |
 | Publishing as a GitHub commit | `add_game.py`'s edit of the served site folder (no git; same checks, order and answers, `commit: null`; always available) |
+| Removing a game as a GitHub commit | `catalog.py` `remove_entry` and the game folder deleted in the served site folder, as `remove_game.py --yes` (no git; same checks, order and answers, `commit: null`, the same optional ban) |
 | Owner emails, Discord, usage alerts | not sent |
 | Request estimate (`usage_days`) | not kept: the overview says `sampled: false` |
 | `site/_routes.json`, `site/_headers` | not applied (every response is `no-store`); the three Cloudflare files are hidden, as in production |
@@ -448,8 +482,8 @@ placeholder covers). Every CLI takes `--site-dir`, prints errors to stderr and e
 | Workers cache for `/api/stats` | none |
 
 The admin page is at `http://127.0.0.1:8000/admin/` (token `dev-token-local-only`); the cookie
-has no `Secure` flag on plain-http localhost. Publishing there writes into the served site folder,
-so pass `--site-dir` with a copy of `site/` to try it without touching the real one.
+has no `Secure` flag on plain-http localhost. Publishing and removing there write into the served
+site folder, so pass `--site-dir` with a copy of `site/` to try them without touching the real one.
 `review.py` works against the local server too (`BREW_RETRO_URL=http://127.0.0.1:8000`), and
 `fetch` saves into `.local/<id>/`. On localhost the pages also load optional stand-ins from
 `site/assets/js/dev/` (for example fake API answers chosen with `?stub=`); they are never deployed.

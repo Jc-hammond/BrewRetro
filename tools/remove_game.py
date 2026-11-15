@@ -8,6 +8,9 @@ Removes the entry from site/games.json (other entries are left byte-for-byte as 
 deletes the folder site/games/<slug>/. Without --yes it asks for confirmation when run in a
 terminal and refuses otherwise. Afterwards it prints the review.py command that bans the ROM's
 SHA-256, so the game cannot simply be submitted again (it does not contact the server itself).
+
+The usual way is Remove under Library on the admin page, which makes the same change as one commit
+(and can ban the ROM); this is the offline way, followed by a commit and push.
 """
 
 import argparse

@@ -214,9 +214,9 @@ class RoutesFileTests(unittest.TestCase):
                          "/api/admin/"} <= literals, literals)
         block = re.search(r"const ADMIN_ROUTES = \{(.*?)\};", self.worker, re.S).group(1)
         names = re.findall(r"^\s*([a-z]+):", block, re.M)
-        self.assertEqual(sorted(names), ["bans", "overview", "reports", "session", "submissions"])
+        self.assertEqual(sorted(names), ["bans", "games", "overview", "reports", "session", "submissions"])
         paths = literals | {f"/api/admin/{n}" for n in names} | {
-            "/api/admin/submissions/abcdef-12345678/publish", "/api/nope",
+            "/api/admin/submissions/abcdef-12345678/publish", "/api/admin/games/star-hopper", "/api/nope",
             "/admin", "/admin/", "/admin/index.html", "/admin/admin.js", "/_worker.js", "/_worker.js/x"}
         for path in paths:
             self.assertTrue(self.covered(path), path)

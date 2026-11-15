@@ -151,3 +151,28 @@ is needed, in as few plain words as possible.
   Cloudflare in words; exact names stay only where the owner types them (`ADMIN_TOKEN`, `DB`).
 - One type scale, one corner radius for boxes, 40px minimum targets, focus rings that keep each
   control's shape.
+
+## 7. Removing a live game
+
+Taking a game down was the one job left to the command line (`remove_game.py`, ban, push). It now
+has its own tab, Library, and a Remove game button on a report.
+
+- `DELETE /api/admin/games/<slug> { ban?, reason? }` makes what `remove_game.py --yes` makes, as one
+  commit like publishing: `games.json` read from the branch head, the entry taken out by the ported
+  `remove_entry` (the `removals` in `tests/admin-cases.json` keep the copies in step), every file
+  under `site/games/<slug>/` listed at that commit and deleted with `sha: null` in one tree, the
+  branch moved without force. Same error shapes as publishing; a slug not in the catalog is 404
+  `unknown_game`, which is also what a retry after a removal that landed gets, so nothing is ever
+  committed twice.
+- The ban is optional and comes only after the commit landed, so a failed removal never leaves a
+  ban behind; a game whose entry has no usable SHA-256 is removed anyway (`banned: false`).
+- Plays and likes in D1 stay: deleting them would make a mistaken removal costlier, and the public
+  pages show only catalog games anyway.
+- The dialog says the consequences once (gone in about a minute, cached files for up to a day,
+  plays and likes kept, only a new publish brings it back); the ban is an unticked box with the same
+  prefilled note as Reject & ban. The deployed `games.json` lags the commit, so the page remembers
+  what it removed for ten minutes in this tab and leaves those games out, rather than showing them
+  again; after that the deployed copy is trusted.
+- Locally the same route edits the served site folder, as publishing does. `remove_game.py` stays
+  as the offline way; `review.py` got no remove command, because its `approve` edits the local
+  checkout and a `remove` that commits on GitHub would behave unlike its neighbours.

@@ -20,7 +20,7 @@
  *                        ALERT_EMAIL_FROM, the owner is emailed about submissions, reports and
  *                        the daily request limit.
  *   GITHUB_TOKEN         optional secret; with GITHUB_REPO (and GITHUB_BRANCH, default main) the
- *                        admin page can publish an approved game as one commit.
+ *                        admin page can publish an approved game, or remove a live one, as one commit.
  *
  * Routes (all JSON, Cache-Control: no-store unless noted; errors are
  * { "error": { "code", "message", "field" } }). "admin" means the Bearer token or the
@@ -37,7 +37,9 @@
  *   GET    /api/admin/submissions/<id>/cover   admin: cover PNG bytes
  *   POST   /api/admin/submissions/<id>/publish admin: { slug?, addedAt? } -> one commit on GITHUB_BRANCH
  *   DELETE /api/admin/submissions/<id>         admin: { deleted: true }
- *   GET    /api/admin/bans                     admin: { bans: [{ sha256, at, reason }] }
+ *   DELETE /api/admin/games/<slug>             admin: { ban?, reason? } -> one commit on GITHUB_BRANCH that takes
+ *                                              the game out; { removed: true, slug, title, commit, banned }
+ *   GET    /api/admin/bans                    admin: { bans: [{ sha256, at, reason }] }
  *   POST   /api/admin/bans                     admin: { sha256, reason? } -> { banned: true }
  *   DELETE /api/admin/bans/<sha256>            admin: { deleted: true }
  *   GET    /api/admin/reports                  admin: { reports: [{ id, slug, reason, receivedAt }] }, oldest first
@@ -248,6 +250,7 @@ const romBanned = () => new ApiError(403, 'rom_banned', "This ROM was removed fr
 const unauthorized = (message = 'Missing or wrong admin token.') => new ApiError(401, 'unauthorized', message, null, { 'WWW-Authenticate': 'Bearer' });
 const badOrigin = () => new ApiError(403, 'bad_origin', 'This request must come from the admin page itself.');
 const publishFailed = (message) => new ApiError(502, 'publish_failed', message);
+const badSlug = () => badBody(`The URL name must be lowercase letters, digits and single hyphens, at most ${SLUG_MAX} characters.`, 'slug');
 
 // ---------------------------------------------------------------------------------------------
 // Small pure helpers
@@ -1407,7 +1410,7 @@ async function handleReport(request, env, ctx, deps) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// /api/admin/submissions, /api/admin/bans, /api/admin/reports
+// /api/admin/submissions, /api/admin/bans, /api/admin/reports (/api/admin/games: further down)
 // ---------------------------------------------------------------------------------------------
 
 // The admin host: when ADMIN_HOST is set, the admin page and the sign-in cookie exist only there
@@ -1613,11 +1616,18 @@ async function handleAdminBans(request, env, deps, rest) {
   const body = await readJsonObject(request, BAN_BODY_MAX, ['sha256', 'reason']);
   const sha = typeof body.sha256 === 'string' ? body.sha256.trim().toLowerCase() : '';
   if (!SHA256_PATTERN.test(sha)) throw badBody('sha256 must be the ROM\'s SHA-256: 64 hex characters.', 'sha256');
-  const reason = cleanText(body, 'reason', 'Reason', { required: false, max: BAN_REASON_MAX });
-  const ban = { at: new Date(deps.now()).toISOString() };
+  await putBan(kv, sha, banReason(body), deps.now());
+  return json(200, { banned: true });
+}
+
+/** The optional `reason` of a ban: text of at most BAN_REASON_MAX characters, or undefined. */
+const banReason = (body) => cleanText(body, 'reason', 'Reason', { required: false, max: BAN_REASON_MAX });
+
+/** Bans a ROM by its SHA-256 (banning again overwrites); also used when a live game is removed. */
+async function putBan(kv, sha, reason, nowMs) {
+  const ban = { at: new Date(nowMs).toISOString() };
   if (reason !== undefined) ban.reason = reason;
   await kv.put(`ban:${sha}`, JSON.stringify(ban), { metadata: ban });
-  return json(200, { banned: true });
 }
 
 /** rest: [] for the list, or [id] for one report (GET, DELETE). */
@@ -1805,10 +1815,27 @@ export function insertFirstEntry(text, entry) {
     const base = lead.length - lead.trimStart().length;
     out = `${text.slice(0, open + 1)}\n${' '.repeat(base + 2)}${formatEntry(entry, base + 2)}\n${' '.repeat(base)}${text.slice(close)}`;
   }
-  const before = JSON.parse(text);
-  const want = JSON.stringify({ ...before, games: [entry, ...before.games] });
-  if (JSON.stringify(JSON.parse(out)) !== want) throw new CatalogShapeError('the edit did not produce the intended catalog');
+  checkEdit(text, out, (games) => [entry, ...games]);
   return out;
+}
+
+/** Catalog text without element `index` of "games", every other byte as it was (catalog.py remove_entry). */
+export function removeEntry(text, index) {
+  const { open, close, elements } = locateGamesArray(text);
+  if (!(index >= 0 && index < elements.length)) throw new CatalogShapeError(`no catalog entry at index ${index}`);
+  let out;
+  if (elements.length === 1) out = text.slice(0, open + 1) + text.slice(close);
+  else if (index < elements.length - 1) out = text.slice(0, elements[index][0]) + text.slice(elements[index + 1][0]);
+  else out = text.slice(0, elements[index - 1][1]) + text.slice(elements[index][1]);
+  checkEdit(text, out, (games) => games.filter((_, i) => i !== index));
+  return out;
+}
+
+/** Proves an edit parses to exactly the old catalog with `change` applied to its games. */
+function checkEdit(text, out, change) {
+  const before = JSON.parse(text);
+  const want = JSON.stringify({ ...before, games: change(before.games) });
+  if (JSON.stringify(JSON.parse(out)) !== want) throw new CatalogShapeError('the edit did not produce the intended catalog');
 }
 
 // A 2 MiB ROM must encode inside the ~10 ms CPU budget. Native Uint8Array#toBase64 takes well
@@ -1838,20 +1865,25 @@ function publishConfig(env) {
   return { token, repo: repo.trim(), branch };
 }
 
+// What a commit does, for the failure messages: publishing a game, or removing one.
+const PUBLISHING = Object.freeze({ done: 'published', button: 'Approve & publish' });
+const REMOVING = Object.freeze({ done: 'removed', button: 'Remove' });
+
 /** A GitHub failure in words that name what to check; never the token or GitHub's own text. */
-function githubError(status, step, config) {
+function githubError(status, step, config, action = PUBLISHING) {
   const where = `${config.repo} (branch ${config.branch})`;
   if (status === 401) return publishFailed(`GitHub did not accept GITHUB_TOKEN while ${step}. Check that the token is current and not expired.`);
   if (status === 403) return publishFailed(`GitHub refused access while ${step} in ${where}. Check that GITHUB_TOKEN has Contents read and write access to that repository and that the branch is not protected against it.`);
   if (status === 404) return publishFailed(`GitHub could not find what it needed while ${step}. Check GITHUB_REPO and GITHUB_BRANCH (now ${where}) and that GITHUB_TOKEN can see that repository.`);
-  return publishFailed(`GitHub answered ${status} while ${step}. Nothing was published; try again in a minute.`);
+  return publishFailed(`GitHub answered ${status} while ${step}. Nothing was ${action.done}; try again in a minute.`);
 }
 
 /**
  * One GitHub REST call, returning the parsed JSON (or the text, for `raw` file reads). `missing`
- * makes a 404 return null; `conflict` makes 409 and 422 a 409 publish_conflict.
+ * makes a 404 return null; `conflict` makes 409 and 422 a 409 publish_conflict. `action`
+ * (PUBLISHING or REMOVING) words the failures.
  */
-async function github(deps, config, step, method, path, { body, raw = false, missing = false, conflict = false } = {}) {
+async function github(deps, config, step, method, path, { body, raw = false, missing = false, conflict = false, action = PUBLISHING } = {}) {
   const headers = {
     Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
     Authorization: `Bearer ${config.token}`,
@@ -1866,23 +1898,31 @@ async function github(deps, config, step, method, path, { body, raw = false, mis
     });
   } catch (err) {
     console.error('GitHub request failed', step, err);
-    throw publishFailed(`Could not reach GitHub while ${step}. Nothing was published; try again in a minute.`);
+    throw publishFailed(`Could not reach GitHub while ${step}. Nothing was ${action.done}; try again in a minute.`);
   }
   if (res.ok) return raw ? res.text() : res.json();
   if (missing && res.status === 404) return null;
   if (conflict && (res.status === 409 || res.status === 422)) {
-    throw new ApiError(409, 'publish_conflict', `Someone else changed ${config.branch} while this was being published. Nothing was published; press Approve & publish again.`);
+    throw new ApiError(409, 'publish_conflict', `Someone else changed ${config.branch} while this was being ${action.done}. Nothing was ${action.done}; press ${action.button} again.`);
   }
-  throw githubError(res.status, step, config);
+  throw githubError(res.status, step, config, action);
+}
+
+/** A file in a Git Data API tree: new content, a blob's sha, or `sha: null` to delete it. */
+const treeFile = (path, extra) => ({ path, mode: '100644', type: 'blob', ...extra });
+
+const publishDisabled = () => new ApiError(503, 'publish_disabled', "Publishing isn't set up on this deployment: set GITHUB_TOKEN and GITHUB_REPO (and GITHUB_BRANCH if it isn't main).");
+
+/** An optional JSON body: a request with neither Content-Type nor a Content-Length above 0 is {}. */
+function readOptionalJson(request, max, fields) {
+  const hasBody = request.headers.get('Content-Type') !== null || !['0', null].includes(request.headers.get('Content-Length'));
+  return hasBody ? readJsonObject(request, max, fields) : {};
 }
 
 /** The optional { slug, addedAt } body; an empty POST is the same as {}. */
 async function readPublishBody(request, nowMs) {
-  const hasBody = request.headers.get('Content-Type') !== null || !['0', null].includes(request.headers.get('Content-Length'));
-  const body = hasBody ? await readJsonObject(request, PUBLISH_BODY_MAX, ['slug', 'addedAt']) : {};
-  if (body.slug !== undefined && !isValidSlug(body.slug)) {
-    throw badBody(`The URL name must be lowercase letters, digits and single hyphens, at most ${SLUG_MAX} characters.`, 'slug');
-  }
+  const body = await readOptionalJson(request, PUBLISH_BODY_MAX, ['slug', 'addedAt']);
+  if (body.slug !== undefined && !isValidSlug(body.slug)) throw badSlug();
   const addedAt = body.addedAt === undefined ? utcDay(nowMs) : body.addedAt;
   // A real date from year 1, as tools/validate.py accepts.
   if (typeof addedAt !== 'string' || !DATE_PATTERN.test(addedAt) || addedAt < '0001-01-01'
@@ -1927,9 +1967,7 @@ async function loadPublishable(kv, id) {
 
 async function publishSubmission(request, env, deps, kv, id) {
   const config = publishConfig(env);
-  if (!config) {
-    throw new ApiError(503, 'publish_disabled', "Publishing isn't set up on this deployment: set GITHUB_TOKEN and GITHUB_REPO (and GITHUB_BRANCH if it isn't main).");
-  }
+  if (!config) throw publishDisabled();
   const { slug: chosen, addedAt } = await readPublishBody(request, deps.now());
   const sub = await loadPublishable(kv, id);
   const slug = chosen !== undefined ? chosen : slugify(sub.meta.title);
@@ -1969,14 +2007,13 @@ async function publishSubmission(request, env, deps, kv, id) {
   }
   const blob = (bytes) => github(deps, config, 'uploading the files', 'POST', '/git/blobs', { body: { content: bytesToBase64(bytes), encoding: 'base64' } });
   const [romBlob, coverBlob] = await Promise.all([blob(sub.romBytes), blob(sub.coverBytes)]);
-  const file = (path, extra) => ({ path, mode: '100644', type: 'blob', ...extra });
   const tree = await github(deps, config, 'writing the files', 'POST', '/git/trees', {
     body: {
       base_tree: baseTree,
       tree: [
-        file(`${folder}/${slug}.gbc`, { sha: romBlob.sha }),
-        file(`${folder}/cover.png`, { sha: coverBlob.sha }),
-        file(`${SITE_DIR_IN_REPO}/games.json`, { content: catalog }),
+        treeFile(`${folder}/${slug}.gbc`, { sha: romBlob.sha }),
+        treeFile(`${folder}/cover.png`, { sha: coverBlob.sha }),
+        treeFile(`${SITE_DIR_IN_REPO}/games.json`, { content: catalog }),
       ],
     },
   });
@@ -1992,6 +2029,105 @@ async function publishSubmission(request, env, deps, kv, id) {
   // Only now, as review.py approve: the game is in the repository, so the submission goes.
   await deleteSubmission(kv, id);
   return json(200, { published: true, slug, commit: commit.sha, alreadyPublished: false });
+}
+
+// ---------------------------------------------------------------------------------------------
+// DELETE /api/admin/games/<slug>: take a live game out of the library as one commit on GitHub.
+//
+// It must make exactly what `tools/remove_game.py <slug> --yes` makes: the entry removed from
+// site/games.json as text (catalog.py remove_entry, every other byte unchanged) and every file
+// under site/games/<slug>/ deleted. tests/admin-cases.json holds removals both sides run. The
+// game's play counts and likes in D1 are left alone on purpose: the public pages only show games
+// in the catalog, and publishing it again under the same URL name brings them back.
+// ---------------------------------------------------------------------------------------------
+
+/** The optional { ban, reason } body; an empty DELETE is the same as {}. */
+async function readRemoveBody(request) {
+  const body = await readOptionalJson(request, BAN_BODY_MAX, ['ban', 'reason']);
+  if (body.ban !== undefined && typeof body.ban !== 'boolean') throw badBody('ban must be true or false.', 'ban');
+  return { ban: body.ban === true, reason: banReason(body) };
+}
+
+/** Every file under `folder` at commit `ref`, as repository paths (subfolders too); [] when there is no folder. */
+async function listRepoFiles(deps, config, folder, ref) {
+  const path = folder.split('/').map(encodeURIComponent).join('/');
+  const listing = await github(deps, config, 'listing the game\'s files', 'GET', `/contents/${path}?ref=${ref}`, { missing: true, action: REMOVING });
+  if (listing === null) return [];
+  if (!Array.isArray(listing)) throw publishFailed(`${folder} on ${config.branch} is not a folder; remove the game with remove_game.py instead.`);
+  const files = [];
+  for (const item of listing) {
+    const itemPath = item && typeof item.path === 'string' ? item.path : '';
+    if (!itemPath.startsWith(`${folder}/`)) throw publishFailed(`GitHub listed an unexpected file in ${folder}; nothing was removed.`);
+    if (item.type === 'dir') files.push(...await listRepoFiles(deps, config, itemPath, ref));
+    else files.push(itemPath);
+  }
+  return files;
+}
+
+/** rest: [slug]. DELETE only. */
+async function handleAdminGames(request, env, deps, rest) {
+  if (rest.length !== 1) throw notFound();
+  const kv = await openAdmin(request, env, deps, 'DELETE');
+  const slug = rest[0];
+  if (!isValidSlug(slug)) throw badSlug(); // checked before GitHub is asked anything
+  const config = publishConfig(env);
+  if (!config) throw publishDisabled();
+  const { ban, reason } = await readRemoveBody(request);
+
+  const gh = (step, method, path, opts = {}) => github(deps, config, step, method, path, { ...opts, action: REMOVING });
+  const head = (await gh('reading the branch', 'GET', `/git/ref/heads/${config.branch}`)).object.sha;
+  const baseTree = (await gh('reading the latest commit', 'GET', `/git/commits/${head}`)).tree.sha;
+  // From the commit, not env.ASSETS: the deployed copy can be older than the branch.
+  const catalogText = await gh('reading games.json', 'GET', `/contents/${SITE_DIR_IN_REPO}/games.json?ref=${head}`, { raw: true });
+  let games;
+  try {
+    games = JSON.parse(catalogText).games;
+    if (!Array.isArray(games)) throw new CatalogShapeError('no "games" array');
+  } catch (_) {
+    throw publishFailed(`${SITE_DIR_IN_REPO}/games.json on ${config.branch} is not a valid catalog; fix it in the repository first.`);
+  }
+  const index = games.findIndex((g) => g && g.slug === slug);
+  if (index === -1) throw unknownGame(); // also a retry after a removal that landed
+  const entry = games[index];
+  let catalog;
+  try {
+    catalog = removeEntry(catalogText, index);
+  } catch (err) {
+    if (!(err instanceof CatalogShapeError) && !(err instanceof SyntaxError)) throw err;
+    throw publishFailed(`${SITE_DIR_IN_REPO}/games.json on ${config.branch} could not be edited safely (${err.message}); remove this game with remove_game.py instead.`);
+  }
+  const files = await listRepoFiles(deps, config, `${SITE_DIR_IN_REPO}/games/${slug}`, head);
+
+  const title = typeof entry.title === 'string' && entry.title ? entry.title : slug;
+  const creator = entry.creator && typeof entry.creator.name === 'string' ? entry.creator.name : '';
+  const tree = await gh('writing the files', 'POST', '/git/trees', {
+    body: {
+      base_tree: baseTree,
+      tree: [treeFile(`${SITE_DIR_IN_REPO}/games.json`, { content: catalog }), ...files.map((path) => treeFile(path, { sha: null }))],
+    },
+  });
+  const commit = await gh('making the commit', 'POST', '/git/commits', {
+    body: {
+      message: `Remove ${title}${creator ? ` by ${creator}` : ''}\n\nRemoved from the Brew Retro admin page.`,
+      tree: tree.sha,
+      parents: [head],
+    },
+  });
+  await gh('moving the branch', 'PATCH', `/git/refs/heads/${config.branch}`, { body: { sha: commit.sha, force: false }, conflict: true });
+
+  // Only now that the game is out of the repository: ban its ROM, as `review.py ban` would. A
+  // failed ban does not undo the removal; the answer says it was not banned.
+  let banned = false;
+  const sha = entry.rom && typeof entry.rom.sha256 === 'string' ? entry.rom.sha256.toLowerCase() : '';
+  if (ban && SHA256_PATTERN.test(sha)) {
+    try {
+      await putBan(kv, sha, reason, deps.now());
+      banned = true;
+    } catch (err) {
+      console.error('ban after removing a game failed', err);
+    }
+  }
+  return json(200, { removed: true, slug, title, commit: commit.sha, banned });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2130,6 +2266,7 @@ const ADMIN_ROUTES = {
   session: handleAdminSession,
   overview: handleAdminOverview,
   submissions: handleAdminSubmissions,
+  games: handleAdminGames,
   bans: handleAdminBans,
   reports: handleAdminReports,
 };

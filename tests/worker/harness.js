@@ -282,8 +282,9 @@ export class FakeD1 {
 }
 
 /**
- * A GitHub repository behind the REST endpoints the worker publishes with: refs, commits, trees
- * (kept as whole path -> blob maps), blobs and raw contents. Every request is recorded;
+ * A GitHub repository behind the REST endpoints the worker publishes and removes games with: refs,
+ * commits, trees (kept as whole path -> blob maps; `sha: null` deletes a file), blobs, raw contents
+ * and folder listings. Every request is recorded;
  * `intercept(method, path, body)` may answer one instead (a Response) or change state first.
  */
 export class FakeGitHub {
@@ -346,12 +347,21 @@ export class FakeGitHub {
       const ref = u.searchParams.get('ref');
       if (!this.commits.has(ref)) return notFound();
       const files = this.files(ref);
-      if (files.has(m[1])) {
+      const want = decodeURIComponent(m[1]);
+      if (files.has(want)) {
         assert(init.headers.Accept === 'application/vnd.github.raw+json', 'raw file reads');
-        return new Response(files.get(m[1]), { status: 200 });
+        return new Response(files.get(want), { status: 200 });
       }
-      const inside = [...files.keys()].filter((p) => p.startsWith(m[1] + '/'));
-      return inside.length ? reply(200, inside.map((p) => ({ path: p, type: 'file' }))) : notFound();
+      // A folder lists its own entries, as GitHub does: files, and subfolders as type "dir".
+      const children = new Map();
+      for (const p of files.keys()) {
+        if (!p.startsWith(want + '/')) continue;
+        const name = p.slice(want.length + 1).split('/')[0];
+        children.set(`${want}/${name}`, p === `${want}/${name}` ? 'file' : 'dir');
+      }
+      return children.size
+        ? reply(200, [...children].map(([p, type]) => ({ name: p.slice(want.length + 1), path: p, type })))
+        : notFound();
     }
     if (method === 'POST' && path === '/git/blobs') {
       assert(body.encoding === 'base64', 'base64 blobs');
@@ -362,7 +372,12 @@ export class FakeGitHub {
       const map = new Map(this.trees.get(body.base_tree));
       for (const e of body.tree) {
         assert(e.mode === '100644' && e.type === 'blob', 'plain files');
-        map.set(e.path, e.content !== undefined ? this._blob(e.content) : e.sha);
+        if (e.sha === null) { // a deletion: only of a file that is there
+          if (!map.has(e.path)) return reply(422, { message: `${e.path} is not in the tree` });
+          map.delete(e.path);
+        } else {
+          map.set(e.path, e.content !== undefined ? this._blob(e.content) : e.sha);
+        }
       }
       return reply(201, { sha: this._tree(map) });
     }

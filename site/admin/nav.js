@@ -5,7 +5,7 @@ import { request } from './api.js';
 
 const nav = document.getElementById('nav');
 
-/** Marks the tab for `tab` ('home', 'submissions', 'reports', 'bans') as the current page. */
+/** Marks the tab for `tab` ('home', 'submissions', 'reports', 'bans', 'library') as the current page. */
 export function setCurrentTab(tab) {
   for (const a of nav.querySelectorAll('a[data-tab]')) {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');

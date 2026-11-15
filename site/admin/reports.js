@@ -1,11 +1,13 @@
 // Reports about live games: the open ones, oldest first, each shown with the game's cover and
-// title from the live library, and one in full with the details, a link to the live game and
-// Dismiss (deletes the report, as `review.py dismiss`). Taking a game down is still
-// remove_game.py plus a push, so the page says exactly how.
+// title from the live library, and one in full with the details, a link to the live game, Remove
+// game (the Library's own dialog, games.js) and Dismiss (deletes the report, as `review.py
+// dismiss`). With publishing off, taking a game down is remove_game.py plus a push, so the page
+// says exactly how instead.
 import { copyText } from '../assets/js/clipboard.js';
 import { el } from '../assets/js/dom.js';
 import { request } from './api.js';
 import { cartridge } from './cartridge.js';
+import { removeButton, removeGame } from './games.js';
 import { setViewKeys } from './keys.js';
 import { loadLibrary } from './library.js';
 import { setCounts } from './nav.js';
@@ -73,7 +75,7 @@ export async function showReports() {
     el('ul', { class: 'report-list' }, ...reports.map((r) => reportCard(r, library))));
 }
 
-/** How to take a game down: not a button here (removal edits the repository), so the exact steps. */
+/** How to take a game down when publishing is off (no Remove game button then): the exact steps. */
 function takeDown(slug) {
   const command = `python3 tools/remove_game.py ${slug} --yes`;
   const copy = el('button', { type: 'button', class: 'btn btn-small' }, 'Copy');
@@ -90,7 +92,7 @@ function takeDown(slug) {
       el('li', {}, 'Dismiss this report.')));
 }
 
-export async function showReport(id) {
+export async function showReport(id, session) {
   const live = startView(head('Report', 'Loading…'));
   let rep;
   let library;
@@ -102,16 +104,24 @@ export async function showReport(id) {
       showView(head('Report', ''), lcdState('Not found', 'This report was dismissed already, or the link is wrong.',
         el('a', { class: 'btn btn-primary', href: '#reports' }, 'Open reports')));
     } else if (err.status !== 401) {
-      showView(head('Report', ''), failureState(err, () => showReport(id)));
+      showView(head('Report', ''), failureState(err, () => showReport(id, session)));
     }
     return;
   }
   if (!live()) return;
   const game = gameOf(library, rep.slug);
   const dismiss = el('button', { type: 'button', class: 'btn', 'aria-keyshortcuts': 'D', title: 'Dismiss (D)' }, 'Dismiss');
-  // Look first, then decide: the live game, then Dismiss (taking it down is the steps below).
-  // What Dismiss does is said once, in its dialog.
-  const actions = el('div', { class: 'actions report-actions' }, game.missing ? null : liveLink(rep.slug), dismiss);
+  // Look first, then decide: the live game, Remove game, then Dismiss. What each does is said
+  // once, in its dialog. With publishing off the steps below take Remove game's place.
+  const canRemove = !game.missing && session.publishing;
+  const remove = canRemove ? removeButton(session, 'Remove game', '') : null;
+  const actions = el('div', { class: 'actions report-actions' }, game.missing ? null : liveLink(rep.slug), remove, dismiss);
+  if (remove) {
+    remove.addEventListener('click', async () => {
+      // The game is then gone from the library, so the report says so; dismissing it is next.
+      if (await removeGame(game, session, remove, actions)) showReport(id, session);
+    });
+  }
 
   async function doDismiss() {
     const ok = await confirmAction({ title: 'Dismiss this report?', text: 'The report is deleted. The game stays live.', ok: 'Dismiss', tone: 'primary' });
@@ -146,5 +156,5 @@ export async function showReport(id) {
             ['ID', el('code', {}, rep.id)],
           ])),
         actions,
-        takeDown(rep.slug)))));
+        game.missing || session.publishing ? null : takeDown(rep.slug)))));
 }

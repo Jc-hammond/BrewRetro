@@ -1,4 +1,4 @@
-// Keyboard shortcuts: a few global ones (help, the four tabs) and each view's own, listed in the
+// Keyboard shortcuts: a few global ones (help, the five tabs) and each view's own, listed in the
 // "?" help dialog in index.html. They never fire while typing in a field, with a modifier held,
 // or while a dialog is open; the actions they start still ask before anything is sent.
 
@@ -10,6 +10,7 @@ const GLOBAL = {
   2: () => { location.hash = '#submissions'; },
   3: () => { location.hash = '#reports'; },
   4: () => { location.hash = '#bans'; },
+  5: () => { location.hash = '#library'; },
 };
 
 /** The current view's shortcuts, { key: handler } with lowercase keys; replaced on every view. */

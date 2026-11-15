@@ -13,6 +13,7 @@ returns. Same routes, check order, status codes and error codes as production; s
     KV rate-limit counters              in memory, reset when the server restarts
     the moderation word lists           read from the worker's MODERATION block (moderation.py)
     publishing as a commit on GitHub    add_game.py's edit of the local site folder (no git)
+    removing a game as a commit         remove_game.py's edit of the local site folder (no git)
     owner emails and usage alerts       not sent
     the request estimate (D1 usage_days) not kept: the overview says it is not sampled
 
@@ -38,7 +39,9 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Tuple
 from urllib.parse import urlsplit
 
 import add_game
-from catalog import CatalogError, load_games, read_catalog_text, rom_shas_of, slugs_of
+from catalog import (
+    CatalogError, catalog_path, find_index, load_games, read_catalog_text, remove_entry, rom_shas_of, slugs_of,
+)
 from files import atomic_write_text
 from moderation import WordFilter
 from rules import (
@@ -62,6 +65,7 @@ PUBLISH_TARGET = "site-folder"
 ROUTE_ITEM = re.compile(r"^/api/admin/submissions/([^/]+)(/rom|/cover|/publish)?$")
 ROUTE_BAN = re.compile(r"^/api/admin/bans/([^/]+)$")
 ROUTE_REPORT = re.compile(r"^/api/admin/reports/([^/]+)$")
+ROUTE_GAME = re.compile(r"^/api/admin/games/([^/]+)$")
 REPORT_FIELDS = ("slug", "reason", "details", "contactEmail", "website")
 BEARER_RE = re.compile(r"^Bearer[ ]+(\S+)\s*\Z")
 SESSION_VALUE_RE = re.compile(r"^(\d{1,16})\.([0-9a-f]{64})\Z")
@@ -417,6 +421,11 @@ class LocalApi:
             _allow(req.method, "GET, DELETE")
             self._authorize(req)
             return self._report_item(req.method, m.group(1))
+        m = ROUTE_GAME.match(path)
+        if m:
+            _allow(req.method, "DELETE")
+            self._authorize(req)
+            return self._remove_game(req, m.group(1))
         m = ROUTE_ITEM.match(path)
         if m:
             sub_id, part = m.group(1), m.group(2)
@@ -587,12 +596,15 @@ class LocalApi:
         sha = sha.strip().lower() if isinstance(sha, str) else ""
         if not SHA256_RE.match(sha):
             raise ApiError(400, "invalid_field", "sha256 must be the ROM's SHA-256: 64 hex characters.", "sha256")
-        reason = clean_text(body, "reason", "Reason", 0, BAN_REASON_MAX)
+        self._put_ban(sha, _ban_reason(body))
+        return json_response(200, {"banned": True})
+
+    def _put_ban(self, sha: str, reason: Optional[str]) -> None:
+        """Bans a ROM by its SHA-256 (banning again overwrites); also used when a live game is removed."""
         ban: Dict[str, Any] = {"at": iso_timestamp(self.now())}
         if reason is not None:
             ban["reason"] = reason
         self.bans.put(sha, ban)
-        return json_response(200, {"banned": True})
 
     # --- admin sign-in -----------------------------------------------------------------------
     def _token(self) -> str:
@@ -732,6 +744,46 @@ class LocalApi:
             store.delete(sub_id)
         return json_response(200, {"published": True, "slug": slug, "commit": None, "alreadyPublished": False})
 
+    # --- DELETE /api/admin/games/<slug> -----------------------------------------------------
+    def _remove_game(self, req: Request, slug: str) -> Response:
+        """The worker removes a game as one commit on GitHub; here remove_game.py's edit of the
+        site folder (the entry out of games.json as text, the game's folder deleted), with the same
+        checks, order and answers (and no git). Play counts and likes are left alone, as there."""
+        if not is_valid_slug(slug):
+            raise _bad_slug()
+        ban, reason = _remove_body(req)
+        with self.publish_lock:
+            try:
+                text = read_catalog_text(self.site_dir)
+                games = load_games(text)
+            except CatalogError as e:
+                raise ApiError(502, "publish_failed", f"games.json is not a valid catalog: {e}")
+            index = find_index(games, slug)
+            if index is None:
+                raise _unknown_game()
+            try:
+                new_text = remove_entry(text, index)
+            except CatalogError as e:
+                raise ApiError(502, "publish_failed",
+                               f"games.json could not be edited safely ({e}); remove this game with remove_game.py instead.")
+            game_dir = os.path.join(self.site_dir, "games", slug)
+            if os.path.lexists(game_dir) and not os.path.isdir(game_dir):
+                raise ApiError(502, "publish_failed",
+                               f"games/{slug} is not a folder; remove the game with remove_game.py instead.")
+            atomic_write_text(catalog_path(self.site_dir), new_text)
+            if os.path.isdir(game_dir):
+                shutil.rmtree(game_dir)
+        entry = games[index]
+        title = entry.get("title") if isinstance(entry.get("title"), str) and entry.get("title") else slug
+        # Only now that the game is gone, as the worker: ban its ROM when asked and it has a hash.
+        rom = entry.get("rom") if isinstance(entry.get("rom"), dict) else {}
+        sha = rom.get("sha256").lower() if isinstance(rom.get("sha256"), str) else ""
+        banned = False
+        if ban and SHA256_RE.match(sha):
+            self._put_ban(sha, reason)
+            banned = True
+        return json_response(200, {"removed": True, "slug": slug, "title": title, "commit": None, "banned": banned})
+
     # --- /api/stats, /api/plays, /api/likes ------------------------------------------------
     def _stats_store(self) -> StatsStore:
         if self.stats is None:
@@ -794,8 +846,7 @@ def _publish_body(req: Request, now: float) -> Tuple[Optional[str], str]:
     body = _read_json_object(req, PUBLISH_BODY_MAX, ("slug", "addedAt")) if has_body else {}
     slug = body.get("slug")
     if "slug" in body and not is_valid_slug(slug):
-        raise ApiError(400, "invalid_field", "The URL name must be lowercase letters, digits and single hyphens, "
-                       f"at most {SLUG_MAX} characters.", "slug")
+        raise _bad_slug()
     added_at = body.get("addedAt", utc_day(now))
     try:
         ok = isinstance(added_at, str) and DATE_RE.match(added_at) is not None \
@@ -805,6 +856,25 @@ def _publish_body(req: Request, now: float) -> Tuple[Optional[str], str]:
     if not ok:
         raise ApiError(400, "invalid_field", "addedAt must be a real date as YYYY-MM-DD.", "addedAt")
     return slug, added_at
+
+
+def _remove_body(req: Request) -> Tuple[bool, Optional[str]]:
+    """(ban, reason) from the optional JSON body; an empty DELETE is the same as {}."""
+    has_body = req.headers.get("Content-Type") is not None or req.headers.get("Content-Length") not in (None, "0")
+    body = _read_json_object(req, BAN_BODY_MAX, ("ban", "reason")) if has_body else {}
+    if "ban" in body and not isinstance(body["ban"], bool):
+        raise ApiError(400, "invalid_field", "ban must be true or false.", "ban")
+    return body.get("ban") is True, _ban_reason(body)
+
+
+def _ban_reason(body: Dict[str, Any]) -> Optional[str]:
+    """The optional `reason` of a ban: text of at most BAN_REASON_MAX characters, or None."""
+    return clean_text(body, "reason", "Reason", 0, BAN_REASON_MAX)
+
+
+def _bad_slug() -> ApiError:
+    return ApiError(400, "invalid_field", "The URL name must be lowercase letters, digits and single hyphens, "
+                    f"at most {SLUG_MAX} characters.", "slug")
 
 
 def _unknown_game() -> ApiError:

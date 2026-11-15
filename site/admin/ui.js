@@ -29,8 +29,9 @@ export function setStatus(content, kind = '') {
   }
   const close = el('button', { type: 'button', class: 'toast-close', 'aria-label': 'Close message' }, '×');
   close.addEventListener('click', () => setStatus(''));
+  // (replaceChildren would write a null out as the text "null", so a busy toast leaves Close out.)
   toast.replaceChildren(el('span', { class: 'toast-lcd', 'aria-hidden': 'true' }, { ok: 'OK', bad: 'ERR', busy: '···' }[kind]),
-    el('p', { class: 'toast-text' }, ...parts), kind === 'busy' ? null : close);
+    el('p', { class: 'toast-text' }, ...parts), ...(kind === 'busy' ? [] : [close]));
   toast.dataset.kind = kind;
   if (kind === 'ok') scheduleHide();
 }
@@ -108,12 +109,14 @@ export function failureState(err, retry) {
 /**
  * Ask before an action. `tone` is 'primary' (the confirm button takes focus, so Enter goes ahead)
  * or 'danger' (Cancel takes focus: the safe choice is the default). The title asks the question,
- * `text` says the one consequence, `ok` names the action. `field`, optional, adds one text input
- * ({ label, value, max }). Resolves to null when cancelled, else { value }.
+ * `text` says the consequences, `ok` names the action. `field`, optional, adds one text input
+ * ({ label, value, max }). `check`, optional, adds one checkbox, unticked ({ label, ok, field }):
+ * ticking it shows its own `field` and renames the button to its `ok`. Resolves to null when
+ * cancelled, else { value, checked }.
  */
-export function confirmAction({ title, text, ok, tone = 'danger', field = null }) {
+export function confirmAction({ title, text, ok, tone = 'danger', field = null, check = null }) {
   if (typeof dialog.showModal !== 'function') {
-    return Promise.resolve(window.confirm(`${title}\n\n${text}`) ? { value: field ? field.value || '' : '' } : null);
+    return Promise.resolve(window.confirm(`${title}\n\n${text}`) ? { value: field ? field.value || '' : '', checked: false } : null);
   }
   const okButton = document.getElementById('confirm-ok');
   document.getElementById('confirm-title').textContent = title;
@@ -122,9 +125,10 @@ export function confirmAction({ title, text, ok, tone = 'danger', field = null }
   okButton.className = `btn ${tone === 'danger' ? 'btn-danger' : 'btn-primary'}`;
   const slot = document.getElementById('confirm-field');
   let input = null;
-  if (field) {
-    input = el('input', { type: 'text', id: 'confirm-input', maxlength: String(field.max), autocomplete: 'off' });
-    input.value = field.value || '';
+  let box = null;
+  const textField = (f) => {
+    input = el('input', { type: 'text', id: 'confirm-input', maxlength: String(f.max), autocomplete: 'off' });
+    input.value = f.value || '';
     // Enter in the field means "go ahead" (the form's first button is Cancel, which Enter would pick).
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.isComposing) {
@@ -132,8 +136,20 @@ export function confirmAction({ title, text, ok, tone = 'danger', field = null }
         dialog.close('ok');
       }
     });
-    slot.replaceChildren(el('div', { class: 'field' },
-      el('label', { for: 'confirm-input' }, field.label, ' ', el('span', { class: 'optional' }, '(optional)')), input));
+    return el('div', { class: 'field' },
+      el('label', { for: 'confirm-input' }, f.label, ' ', el('span', { class: 'optional' }, '(optional)')), input);
+  };
+  if (check) {
+    box = el('input', { type: 'checkbox', id: 'confirm-check' });
+    const note = check.field ? textField(check.field) : null;
+    if (note) note.hidden = true;
+    box.addEventListener('change', () => {
+      if (note) note.hidden = !box.checked;
+      okButton.textContent = box.checked && check.ok ? check.ok : ok;
+    });
+    slot.replaceChildren(el('div', { class: 'field field-check' }, box, el('label', { for: 'confirm-check' }, check.label)), note);
+  } else if (field) {
+    slot.replaceChildren(textField(field));
   } else {
     slot.replaceChildren();
   }
@@ -141,7 +157,9 @@ export function confirmAction({ title, text, ok, tone = 'danger', field = null }
   dialog.showModal();
   (tone === 'danger' ? document.getElementById('confirm-cancel') : okButton).focus();
   return new Promise((resolve) => {
-    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok' ? { value: input ? input.value.trim() : '' } : null), { once: true });
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'
+      ? { value: input && !(box && !box.checked) ? input.value.trim() : '', checked: box ? box.checked : false }
+      : null), { once: true });
   });
 }
 
