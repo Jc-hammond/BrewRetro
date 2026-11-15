@@ -8,17 +8,18 @@
  * local development.
  *
  * Bindings and settings on the Pages project:
- *   SUBMISSIONS          KV namespace: the pending queue, ROM bans and reports. Missing -> 503 storage_unavailable.
+ *   SUBMISSIONS          KV namespace: the pending queue, ROM bans, reports and feedback. Missing -> 503
+ *                        storage_unavailable.
  *   DB                   D1 database: play counts, likes, the request estimate and the email cap
  *                        (tables create themselves). Missing -> the stats routes answer 503
  *                        stats_unavailable, requests are not estimated and no email is sent.
  *   ADMIN_TOKEN          secret, at least 16 characters. Missing/short -> 503 admin_disabled.
  *   ADMIN_HOST           optional; the admin page's host name. When set, /admin/ and the sign-in
  *                        cookie work only there.
- *   DISCORD_WEBHOOK_URL  optional secret; each new submission and report is announced there.
+ *   DISCORD_WEBHOOK_URL  optional secret; each new submission, report and feedback is announced there.
  *   EMAIL_API_TOKEN      optional secret; with EMAIL_API_URL (https), ALERT_EMAIL_TO and
- *                        ALERT_EMAIL_FROM, the owner is emailed about submissions, reports and
- *                        the daily request limit.
+ *                        ALERT_EMAIL_FROM, the owner is emailed about submissions, reports,
+ *                        feedback and the daily request limit.
  *   GITHUB_TOKEN         optional secret; with GITHUB_REPO (and GITHUB_BRANCH, default main) the
  *                        admin page can publish an approved game, or remove a live one, as one commit.
  *
@@ -27,9 +28,10 @@
  * sign-in cookie:
  *   POST   /api/submissions                    multipart rom + cover + meta (+ honeypot website) -> 201 { id }
  *   POST   /api/reports                        { slug, reason, details?, contactEmail?, website } -> 201 { id }
+ *   POST   /api/feedback                       { kinds?, details, contactEmail?, context?, website } -> 201 { id }
  *   GET    /api/admin/session                  admin: { signedIn: true, publishing, publishTarget }
  *   POST   /api/admin/session                  { token } -> sets the brew_admin cookie
- *   GET    /api/admin/overview                 admin: { pending, oldestPendingAt, reports, bans, usage, setup }
+ *   GET    /api/admin/overview                 admin: { pending, oldestPendingAt, reports, feedback, bans, usage, setup }
  *   DELETE /api/admin/session                  clears the cookie
  *   GET    /api/admin/submissions              admin: { submissions: [summary] }, oldest first
  *   GET    /api/admin/submissions/<id>         admin: the stored record
@@ -45,6 +47,9 @@
  *   GET    /api/admin/reports                  admin: { reports: [{ id, slug, reason, receivedAt }] }, oldest first
  *   GET    /api/admin/reports/<id>             admin: the stored report (includes the private contact email)
  *   DELETE /api/admin/reports/<id>             admin: { deleted: true }
+ *   GET    /api/admin/feedback                 admin: { feedback: [the stored items] }, oldest first
+ *   GET    /api/admin/feedback/<id>            admin: one stored item (includes the private contact email)
+ *   DELETE /api/admin/feedback/<id>            admin: { deleted: true } (Done on the admin page)
  *   GET    /api/stats                          { games: { <slug>: { plays, plays7d, likes } }, generatedAt },
  *                                              Cache-Control: public, max-age=60
  *   POST   /api/plays                          { slug, voter } -> { counted }
@@ -113,6 +118,15 @@ const REPORT_DETAILS_MIN = 10;
 const REPORT_DETAILS_MAX = 500;
 const REPORTS_PER_DAY = 5;
 const REPORTS_OPEN_MAX = 200;
+// Feedback about the site itself (not one game: that is a report). Must match tools/rules.py and
+// site/assets/js/contract.js. The body cap leaves room for 2,000 characters of any script.
+const FEEDBACK_BODY_MAX = 8192;
+const FEEDBACK_KINDS = Object.freeze(['bug', 'feature', 'game', 'other']);
+const FEEDBACK_DETAILS_MAX = 2000;
+const FEEDBACK_PAGE_MAX = 300;
+const FEEDBACK_AGENT_MAX = 400;
+const FEEDBACK_PER_DAY = 5;
+const FEEDBACK_OPEN_MAX = 100;
 
 // Admin sign-in. The cookie is `<expiry ms>.<hex HMAC-SHA256(ADMIN_TOKEN, SESSION_LABEL:expiry)>`,
 // so rotating the token signs every session out. Must match tools/rules.py.
@@ -129,7 +143,7 @@ const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 export const DAILY_REQUEST_LIMIT = 100000;
 export const USAGE_SAMPLE = 20;
 export const USAGE_THRESHOLDS = Object.freeze([50, 80, 100]);
-// At most this many submission and report emails per UTC day; usage alerts (at most one per
+// At most this many submission, report and feedback emails per UTC day; usage alerts (at most one per
 // threshold) have their own slots on top, so a flood of submissions cannot hide them.
 export const EMAIL_DAILY_CAP = 30;
 
@@ -807,8 +821,20 @@ export function discordReportMessage(report) {
   };
 }
 
+/** Feedback topics in words, as the feedback form shows them. */
+const FEEDBACK_KIND_WORDS = Object.freeze({ bug: 'Bug', feature: 'Feature request', game: "Game won't run", other: 'Something else' });
+const kindWords = (kinds) => (kinds.length ? kinds.map((k) => FEEDBACK_KIND_WORDS[k]).join(', ') : 'no topic picked');
+
+/** The Discord webhook payload for new feedback. Never includes the details or the email. */
+export function discordFeedbackMessage(item) {
+  return {
+    content: `New Brew Retro feedback (${kindWords(item.kinds)}), id ${item.id}`,
+    allowed_mentions: { parse: [] },
+  };
+}
+
 // Owner emails: { subject, text, html }. Submitted text is escaped in the HTML and kept to one
-// line in the subject; contact emails and report details are never included.
+// line in the subject; contact emails, report details and feedback text are never included.
 
 const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim();
 
@@ -840,6 +866,14 @@ export function reportEmail(report, adminUrl) {
   ]);
 }
 
+export function feedbackEmail(item, adminUrl) {
+  return composeEmail(`New feedback: ${kindWords(item.kinds)}`, [
+    'Someone sent feedback about the Brew Retro site.',
+    [`About: ${kindWords(item.kinds)}`],
+    `Read it: ${adminUrl}#feedback`,
+  ]);
+}
+
 /** The alert for crossing `threshold` percent of the daily limit, with `estimate` requests counted. */
 export function usageEmail(threshold, estimate, nowMs) {
   const n = (x) => x.toLocaleString('en-US');
@@ -854,7 +888,7 @@ export function usageEmail(threshold, estimate, nowMs) {
       ? 'At the limit, Cloudflare stops running the site\'s server code until the daily reset. That means:'
       : 'If it reaches 100%, Cloudflare stops running the site\'s server code until the daily reset. That would mean:',
     [
-      'Stops working: play counts, likes, uploads, reports and the admin page.',
+      'Stops working: play counts, likes, uploads, reports, feedback and the admin page.',
       'Keeps working: every page of the site, and the games themselves still load and play.',
       `It resets at 00:00 UTC, in about ${hours} hour${hours === 1 ? '' : 's'}.`,
     ],
@@ -890,6 +924,8 @@ async function catalogHasSha(request, env, sha) {
 // sha:<sha256> -> <id> (pending-duplicate index), ban:<sha256> (a banned ROM, { at, reason? } as
 // value and metadata), rep:<id> (a report, its summary in the metadata), and the per-client daily
 // counters rl:<day>:<client hash> (submissions) and rlr:<day>:<client hash> (reports), 2-day TTL.
+// fb:<id> is one piece of feedback about the site (its topics and time in the metadata), with
+// its own counter rlf:<day>:<client hash>.
 
 /** Counts the keys under `prefix`, stopping once `stopAt` is reached. */
 async function countKeys(kv, prefix, stopAt) {
@@ -949,6 +985,23 @@ async function listReports(kv) {
     id, slug: m.slug ?? null, reason: m.reason ?? null, receivedAt: m.receivedAt ?? null,
   }));
   return oldestFirst(items, 'receivedAt', 'id');
+}
+
+/**
+ * Every piece of feedback in full, oldest first: the admin page shows them all on one page, so
+ * this reads each item (at most FEEDBACK_OPEN_MAX) in this one request instead of the page asking
+ * for each. One that was deleted since the list (or cannot be read) is left out.
+ */
+async function listFeedback(kv) {
+  const items = await Promise.all((await listKeys(kv, 'fb:')).map(async ([id]) => {
+    try {
+      const item = JSON.parse(await kv.get(`fb:${id}`));
+      return item !== null && typeof item === 'object' ? item : null;
+    } catch (_) {
+      return null;
+    }
+  }));
+  return oldestFirst(items.filter((item) => item !== null), 'receivedAt', 'id');
 }
 
 /** A per-client daily counter: `<prefix>:<day>:<client hash>` and how many it has used today. */
@@ -1062,7 +1115,7 @@ async function buildStats(db, nowMs) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// JSON request bodies (reports, bans, plays, likes)
+// JSON request bodies (reports, feedback, bans, plays, likes)
 // ---------------------------------------------------------------------------------------------
 
 /**
@@ -1130,6 +1183,19 @@ async function readJsonObject(request, max, fields) {
   return body;
 }
 
+/** The `website` honeypot of a public form: anything but absent, null or blank text means a bot. */
+function honeypotFilled(body) {
+  const honey = body.website;
+  return honey !== undefined && honey !== null && (typeof honey !== 'string' || honey.trim() !== '');
+}
+
+/** The optional `contactEmail` of a report or feedback, as for submissions; undefined when empty. */
+function optionalEmail(body) {
+  const email = cleanText(body, 'contactEmail', 'Contact email', { required: false, max: 120 });
+  if (email !== undefined && !EMAIL_SHAPE.test(email)) throw fieldError('contactEmail', 'Contact email does not look like an email address.');
+  return email;
+}
+
 /** The `slug` of a JSON body: required text of the slug shape (else 404 unknown_game). */
 function bodySlug(body) {
   if (!('slug' in body)) throw badBody('slug is required.', 'slug');
@@ -1161,8 +1227,8 @@ function adminPageUrl(env, request) {
 }
 
 /**
- * What the owner is told about an event, per channel: { discord?, email?, alert? }. Submissions
- * and reports go to Discord and email; usage alerts (`alert`: they use the reserved email
+ * What the owner is told about an event, per channel: { discord?, email?, alert? }. Submissions,
+ * reports and feedback go to Discord and email; usage alerts (`alert`: they use the reserved email
  * slots) to email only.
  */
 export function ownerMessages(event, adminUrl) {
@@ -1171,6 +1237,9 @@ export function ownerMessages(event, adminUrl) {
   }
   if (event.type === 'report') {
     return { discord: discordReportMessage(event.report), email: reportEmail(event.report, adminUrl) };
+  }
+  if (event.type === 'feedback') {
+    return { discord: discordFeedbackMessage(event.feedback), email: feedbackEmail(event.feedback, adminUrl) };
   }
   return { email: usageEmail(event.threshold, event.estimate, event.nowMs), alert: true };
 }
@@ -1375,10 +1444,7 @@ async function handleReport(request, env, ctx, deps) {
   }
 
   // 3. Honeypot: look successful, store nothing, count nothing.
-  const honey = body.website;
-  if (honey !== undefined && honey !== null && (typeof honey !== 'string' || honey.trim() !== '')) {
-    return json(201, { id: generateId(nowMs) });
-  }
+  if (honeypotFilled(body)) return json(201, { id: generateId(nowMs) });
 
   // 4. Fields. The word lists do not apply: a report may need to quote what it is about.
   const slug = bodySlug(body);
@@ -1389,8 +1455,7 @@ async function handleReport(request, env, ctx, deps) {
   if (body.reason !== 'broken' && details.length < REPORT_DETAILS_MIN) {
     throw fieldError('details', 'Please describe the problem in at least 10 characters.');
   }
-  const email = cleanText(body, 'contactEmail', 'Contact email', { required: false, max: 120 });
-  if (email !== undefined && !EMAIL_SHAPE.test(email)) throw fieldError('contactEmail', 'Contact email does not look like an email address.');
+  const email = optionalEmail(body);
   if (!(await catalogSlugs(request, env, nowMs)).has(slug)) throw unknownGame();
 
   // 5. Open-report cap.
@@ -1410,7 +1475,109 @@ async function handleReport(request, env, ctx, deps) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// /api/admin/submissions, /api/admin/bans, /api/admin/reports (/api/admin/games: further down)
+// POST /api/feedback: a bug, an idea or anything else about the site itself
+// ---------------------------------------------------------------------------------------------
+
+const FEEDBACK_FIELDS = Object.freeze(['kinds', 'details', 'contactEmail', 'context', 'website']);
+const CONTEXT_FIELDS = Object.freeze(['page', 'userAgent', 'viewport', 'standalone']);
+// The page's path and query as the browser sends it (percent-encoded, so printable ASCII), never a #hash.
+const PAGE_PATTERN = /^\/[\x21-\x22\x24-\x7E]*$/;
+const VIEWPORT_PATTERN = /^[0-9]{1,5}x[0-9]{1,5}$/;
+
+/** The optional `kinds`: values from FEEDBACK_KINDS, each once, in that order ([] when absent). */
+function feedbackKinds(body) {
+  const raw = body.kinds;
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > FEEDBACK_KINDS.length || !raw.every((k) => FEEDBACK_KINDS.includes(k))) {
+    throw fieldError('kinds', `kinds must be a list of at most ${FEEDBACK_KINDS.length} of: ${FEEDBACK_KINDS.join(', ')}.`);
+  }
+  return FEEDBACK_KINDS.filter((k) => raw.includes(k));
+}
+
+/**
+ * The optional `context` the visitor agreed to send: { page?, userAgent?, viewport?, standalone? },
+ * nothing else. Every problem is reported on the field `context`, which the visitor can only
+ * leave out (the form fills it in).
+ */
+function feedbackContext(body) {
+  const raw = body.context;
+  if (raw === undefined || raw === null) return undefined;
+  const bad = (message) => fieldError('context', message);
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw bad('context must be an object.');
+  for (const key of Object.keys(raw)) {
+    if (!CONTEXT_FIELDS.includes(key)) throw bad(`Unknown field "context.${key.slice(0, 40)}".`);
+  }
+  const out = {};
+  if (raw.page !== undefined) {
+    if (typeof raw.page !== 'string' || raw.page.length > FEEDBACK_PAGE_MAX || !PAGE_PATTERN.test(raw.page)) {
+      throw bad(`context.page must be the page's path and query (no #), at most ${FEEDBACK_PAGE_MAX} characters.`);
+    }
+    out.page = raw.page;
+  }
+  if (raw.userAgent !== undefined) {
+    let agent;
+    try {
+      agent = cleanText(raw, 'userAgent', 'context.userAgent', { required: false, max: FEEDBACK_AGENT_MAX, visible: true });
+    } catch (err) {
+      throw bad(err.message);
+    }
+    if (agent !== undefined) out.userAgent = agent;
+  }
+  if (raw.viewport !== undefined) {
+    if (typeof raw.viewport !== 'string' || !VIEWPORT_PATTERN.test(raw.viewport)) throw bad('context.viewport must look like 390x844.');
+    out.viewport = raw.viewport;
+  }
+  if (raw.standalone !== undefined) {
+    if (typeof raw.standalone !== 'boolean') throw bad('context.standalone must be true or false.');
+    out.standalone = raw.standalone;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+async function handleFeedback(request, env, ctx, deps) {
+  // 1. At most 8 KB of JSON with only the known fields.
+  const body = await readJsonObject(request, FEEDBACK_BODY_MAX, FEEDBACK_FIELDS);
+  const kv = env.SUBMISSIONS;
+  if (!kv) throw new ApiError(503, 'storage_unavailable', 'Feedback is not available right now. Please try again later.');
+
+  // 2. Rate limit, as for reports (checked here, counted only when feedback is stored). The
+  // counter is one more KV write per stored item, but it keeps a refusal down to one KV read.
+  const nowMs = deps.now();
+  const counter = await readDailyCount(kv, request, 'rlf', nowMs);
+  if (counter.used >= FEEDBACK_PER_DAY) {
+    throw new ApiError(429, 'rate_limited', `You have reached today's limit of ${FEEDBACK_PER_DAY} messages. Please try again tomorrow (UTC).`);
+  }
+
+  // 3. Honeypot: look successful, store nothing, count nothing.
+  if (honeypotFilled(body)) return json(201, { id: generateId(nowMs) });
+
+  // 4. Fields, with the same text rules as reports: the invisible-character rule, not the word
+  // lists (feedback may need to quote what it is about).
+  const kinds = feedbackKinds(body);
+  const details = cleanText(body, 'details', 'Details', { required: true, max: FEEDBACK_DETAILS_MAX, multiline: true, visible: true });
+  const email = optionalEmail(body);
+  const context = feedbackContext(body);
+
+  // 5. Waiting-feedback cap.
+  if ((await countKeys(kv, 'fb:', FEEDBACK_OPEN_MAX)) >= FEEDBACK_OPEN_MAX) {
+    throw new ApiError(503, 'queue_full', 'Too much feedback is waiting right now. Please try again in a few days.');
+  }
+
+  // 6. Store, count, tell the owner (never the details or the email).
+  const id = generateId(nowMs);
+  const receivedAt = new Date(nowMs).toISOString();
+  const item = { id, receivedAt, kinds, details };
+  if (email !== undefined) item.contactEmail = email;
+  if (context !== undefined) item.context = context;
+  await kv.put(`fb:${id}`, JSON.stringify(item), { metadata: { kinds, receivedAt } });
+  await bumpDailyCount(kv, counter);
+  notifyOwner(request, env, ctx, deps, { type: 'feedback', feedback: item });
+  return json(201, { id });
+}
+
+// ---------------------------------------------------------------------------------------------
+// /api/admin/submissions, /api/admin/bans, /api/admin/reports, /api/admin/feedback
+// (/api/admin/games: further down)
 // ---------------------------------------------------------------------------------------------
 
 // The admin host: when ADMIN_HOST is set, the admin page and the sign-in cookie exist only there
@@ -1545,19 +1712,21 @@ async function usageToday(env, nowMs) {
 }
 
 /**
- * GET: the admin page's home. Three KV lists (of the free plan's 1,000 a day) and one D1 read;
+ * GET: the admin page's home. Four KV lists (of the free plan's 1,000 a day) and one D1 read;
  * counts only, so nothing private is in it.
  */
 async function handleAdminOverview(request, env, deps, rest) {
   if (rest.length !== 0) throw notFound();
   const kv = await openAdmin(request, env, deps, 'GET');
-  const [submissions, reports, bans, usage] = await Promise.all([
-    listSubmissions(kv), countKeys(kv, 'rep:', Infinity), countKeys(kv, 'ban:', Infinity), usageToday(env, deps.now()),
+  const [submissions, reports, feedback, bans, usage] = await Promise.all([
+    listSubmissions(kv), countKeys(kv, 'rep:', Infinity), countKeys(kv, 'fb:', Infinity), countKeys(kv, 'ban:', Infinity),
+    usageToday(env, deps.now()),
   ]);
   return json(200, {
     pending: submissions.length,
     oldestPendingAt: submissions.length ? submissions[0].receivedAt : null,
     reports,
+    feedback,
     bans,
     usage,
     setup: setupOf(env),
@@ -1630,25 +1799,33 @@ async function putBan(kv, sha, reason, nowMs) {
   await kv.put(`ban:${sha}`, JSON.stringify(ban), { metadata: ban });
 }
 
-/** rest: [] for the list, or [id] for one report (GET, DELETE). */
-async function handleAdminReports(request, env, deps, rest) {
-  let allow;
-  if (rest.length === 0) allow = 'GET';
-  else if (rest.length === 1) allow = 'GET, DELETE';
-  else throw notFound();
-  const kv = await openAdmin(request, env, deps, allow);
+/**
+ * The routes of a KV queue of JSON items under `prefix` (reports, feedback). rest: [] for the
+ * list (GET, answered as { <name>: list(kv) }), or [id] for one item (GET, DELETE).
+ */
+function queueRoutes(prefix, name, list) {
+  return async (request, env, deps, rest) => {
+    let allow;
+    if (rest.length === 0) allow = 'GET';
+    else if (rest.length === 1) allow = 'GET, DELETE';
+    else throw notFound();
+    const kv = await openAdmin(request, env, deps, allow);
 
-  if (rest.length === 0) return json(200, { reports: await listReports(kv) });
-  const id = rest[0];
-  if (!isValidId(id)) throw notFound(); // checked before any KV access
-  const text = await kv.get(`rep:${id}`);
-  if (text === null) throw notFound();
-  if (request.method === 'DELETE') {
-    await kv.delete(`rep:${id}`);
-    return json(200, { deleted: true });
-  }
-  return jsonText(200, text);
+    if (rest.length === 0) return json(200, { [name]: await list(kv) });
+    const id = rest[0];
+    if (!isValidId(id)) throw notFound(); // checked before any KV access
+    const text = await kv.get(`${prefix}${id}`);
+    if (text === null) throw notFound();
+    if (request.method === 'DELETE') {
+      await kv.delete(`${prefix}${id}`);
+      return json(200, { deleted: true });
+    }
+    return jsonText(200, text);
+  };
 }
+
+const handleAdminReports = queueRoutes('rep:', 'reports', listReports);
+const handleAdminFeedback = queueRoutes('fb:', 'feedback', listFeedback);
 
 // ---------------------------------------------------------------------------------------------
 // POST /api/admin/submissions/<id>/publish: approve a submission as one commit on GitHub.
@@ -2257,6 +2434,7 @@ async function serveAdminPage(request, env, url) {
 const PUBLIC_ROUTES = {
   '/api/submissions': ['POST', handleSubmit],
   '/api/reports': ['POST', handleReport],
+  '/api/feedback': ['POST', handleFeedback],
   '/api/stats': ['GET', handleStats],
   '/api/plays': ['POST', handlePlay],
   '/api/likes': ['POST', handleLike],
@@ -2269,6 +2447,7 @@ const ADMIN_ROUTES = {
   games: handleAdminGames,
   bans: handleAdminBans,
   reports: handleAdminReports,
+  feedback: handleAdminFeedback,
 };
 
 const ownRoute = (table, key) => (Object.prototype.hasOwnProperty.call(table, key) ? table[key] : null);

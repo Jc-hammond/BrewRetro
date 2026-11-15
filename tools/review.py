@@ -14,14 +14,18 @@
     python3 tools/review.py reports
     python3 tools/review.py report <id>
     python3 tools/review.py dismiss <id> --yes
+    python3 tools/review.py feedback
+    python3 tools/review.py feedback-show <id>
+    python3 tools/review.py feedback-done <id> --yes
 
 `list` and `show` include the review flags the server set (crude language, a commercial name,
 contact details, a suspicious link). `approve` downloads the submission, checks the ROM's size
 and SHA-256 against the record, re-validates ROM, cover and fields locally, adds the game to
 site/games.json exactly as add_game.py does, and only then deletes the remote submission.
-`reject --ban` also bans the ROM's SHA-256 so it cannot be submitted again. Contact emails (of
-submitters and of people who report a game) are shown by `show` and `report` only and are never
-written into site/.
+`reject --ban` also bans the ROM's SHA-256 so it cannot be submitted again. `feedback` lists
+what visitors said about the site itself; `feedback-done` deletes one once dealt with. Contact
+emails (of submitters, of people who report a game and of people who send feedback) are shown by
+`show`, `report` and `feedback-show` only and are never written into site/.
 """
 
 import argparse
@@ -181,6 +185,18 @@ class AdminClient:
 
     def dismiss(self, rep_id: str) -> None:
         self._confirm(self.json("DELETE", f"/api/admin/reports/{rep_id}"), "deleted")
+
+    def feedback(self) -> List[Dict[str, Any]]:
+        return self._items("/api/admin/feedback", "feedback")
+
+    def feedback_item(self, item_id: str) -> Dict[str, Any]:
+        data = self.json("GET", f"/api/admin/feedback/{item_id}")
+        if not isinstance(data, dict):
+            raise ReviewError("Unexpected response for the feedback.")
+        return data
+
+    def feedback_done(self, item_id: str) -> None:
+        self._confirm(self.json("DELETE", f"/api/admin/feedback/{item_id}"), "deleted")
 
     def _items(self, path: str, key: str) -> List[Dict[str, Any]]:
         data = self.json("GET", path)
@@ -456,9 +472,55 @@ def cmd_dismiss(client: AdminClient, args: argparse.Namespace) -> int:
     return 0
 
 
+def kinds_text(item: Dict[str, Any]) -> str:
+    kinds = item.get("kinds")
+    return ", ".join(str(k) for k in kinds) if isinstance(kinds, list) and kinds else "-"
+
+
+def cmd_feedback(client: AdminClient, args: argparse.Namespace) -> int:
+    items = client.feedback()
+    if not items:
+        print("No feedback waiting.")
+        return 0
+    rows = [("ID", "RECEIVED (UTC)", "ABOUT", "DETAILS")]
+    rows += [(one_line(i.get("id"), 22), fmt_time(i.get("receivedAt")), one_line(kinds_text(i), 26),
+              one_line(i.get("details"), 60)) for i in items]
+    print_table(rows)
+    print(f"{len(items)} waiting.")
+    return 0
+
+
+def cmd_feedback_show(client: AdminClient, args: argparse.Namespace) -> int:
+    item = client.feedback_item(require_id(args.id, "feedback"))
+    context = item.get("context") if isinstance(item.get("context"), dict) else {}
+    print(f"{'id':>10}  {item.get('id')}")
+    print(f"{'received':>10}  {item.get('receivedAt')}")
+    print(f"{'about':>10}  {kinds_text(item)}")
+    if item.get("contactEmail"):
+        print(f"{'contact':>10}  {item['contactEmail']}  (private: never publish)")
+    for label, key in (("page", "page"), ("browser", "userAgent"), ("window", "viewport")):
+        if context.get(key):
+            print(f"{label:>10}  {context[key]}")
+    if "standalone" in context:
+        print(f"{'app':>10}  {'installed on the home screen' if context['standalone'] else 'in the browser'}")
+    details = str(item.get("details") or "")
+    print(f"{'details':>10}  " + details.replace("\n", "\n" + " " * 12))
+    return 0
+
+
+def cmd_feedback_done(client: AdminClient, args: argparse.Namespace) -> int:
+    item_id = require_id(args.id, "feedback")
+    if not args.yes:
+        raise ReviewError("Not deleted: pass --yes to delete the feedback.")
+    client.feedback_done(item_id)
+    print(f"Marked done and deleted feedback {item_id}.")
+    return 0
+
+
 COMMANDS = {"list": cmd_list, "show": cmd_show, "fetch": cmd_fetch, "approve": cmd_approve,
             "reject": cmd_reject, "bans": cmd_bans, "ban": cmd_ban, "unban": cmd_unban,
-            "reports": cmd_reports, "report": cmd_report, "dismiss": cmd_dismiss}
+            "reports": cmd_reports, "report": cmd_report, "dismiss": cmd_dismiss,
+            "feedback": cmd_feedback, "feedback-show": cmd_feedback_show, "feedback-done": cmd_feedback_done}
 
 
 def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
@@ -504,6 +566,12 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     p = sub.add_parser("report", help="show one report, including the reporter's private email")
     p.add_argument("id")
     p = sub.add_parser("dismiss", help="delete a report once it is dealt with")
+    p.add_argument("id")
+    p.add_argument("--yes", action="store_true", help="confirm the deletion")
+    sub.add_parser("feedback", help="list feedback about the site, oldest first")
+    p = sub.add_parser("feedback-show", help="show one piece of feedback, including the sender's private email")
+    p.add_argument("id")
+    p = sub.add_parser("feedback-done", help="delete feedback once it is dealt with")
     p.add_argument("id")
     p.add_argument("--yes", action="store_true", help="confirm the deletion")
     return parser.parse_args(argv)

@@ -13,13 +13,13 @@ export default function register({
     eq(r.status, 200);
     eq(r.res.headers.get('Cache-Control'), 'no-store');
     eq(r.body, {
-      pending: 0, oldestPendingAt: null, reports: 0, bans: 0,
+      pending: 0, oldestPendingAt: null, reports: 0, feedback: 0, bans: 0,
       usage: { day: '2026-11-13', estimate: null, limit: W.DAILY_REQUEST_LIMIT, sampled: false },
       setup: { publishing: false, publishTarget: null, email: false },
     });
   });
 
-  test('overview: counts pending games (oldest first), open reports and bans, across KV list pages', async () => {
+  test('overview: counts pending games (oldest first), open reports, feedback and bans, across KV list pages', async () => {
     const { env, clock } = makeEnv({ catalog: makeCatalog(['00'.repeat(32)]), pageSize: 2 });
     const first = await submitOk(env, clock, { rom: makeRom({ seed: 7001 }), ip: '10.9.0.1' });
     const firstAt = JSON.parse(await env.SUBMISSIONS.get(`sub:${first.body.id}`)).receivedAt;
@@ -31,10 +31,14 @@ export default function register({
       const r = await call(jsonPost('/api/reports', { slug: 'g0', reason: 'broken', website: '' }, { ip: `10.8.0.${i}` }), env, { clock });
       eq(r.status, 201);
     }
+    for (let i = 0; i < 3; i++) {
+      const r = await call(jsonPost('/api/feedback', { details: 'More colours, please.', website: '' }, { ip: `10.7.0.${i}` }), env, { clock });
+      eq(r.status, 201);
+    }
     const ban = await call(adminRequest('/api/admin/bans', { method: 'POST', json: { sha256: 'ab'.repeat(32) } }), env, { clock });
     eq(ban.status, 200);
     const r = await overview(env, clock);
-    eq([r.body.pending, r.body.oldestPendingAt, r.body.reports, r.body.bans], [5, firstAt, 3, 1]);
+    eq([r.body.pending, r.body.oldestPendingAt, r.body.reports, r.body.feedback, r.body.bans], [5, firstAt, 3, 3, 1]);
   });
 
   test('overview: usage reads today\'s sampled estimate when DB is bound (0 before the first sample)', async () => {

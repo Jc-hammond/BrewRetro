@@ -67,6 +67,15 @@ REPORT_DETAILS_MAX = 500
 REPORTS_PER_DAY = 5
 REPORTS_OPEN_MAX = 200
 
+# Feedback about the site itself. Must match the feedback constants at the top of site/_worker.js.
+FEEDBACK_BODY_MAX = 8192
+FEEDBACK_KINDS = ("bug", "feature", "game", "other")
+FEEDBACK_DETAILS_MAX = 2000
+FEEDBACK_PAGE_MAX = 300
+FEEDBACK_AGENT_MAX = 400
+FEEDBACK_PER_DAY = 5
+FEEDBACK_OPEN_MAX = 100
+
 # The admin page. Must match the session and publishing constants at the top of site/_worker.js.
 SESSION_COOKIE = "brew_admin"
 SESSION_LABEL = "brew-retro admin session v1"

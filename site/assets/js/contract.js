@@ -5,7 +5,8 @@
 //   - the inline <script> in the <head> of every site/*.html page: the non-default shell ids;
 //   - site/_worker.js, tools/rules.py and tools/submission.py: slug and date formats, tags,
 //     field limits, ROM and cover rules, the voter id format, the email shape, and the
-//     moderation rules (hidden characters, https-only links, report reasons and limits);
+//     moderation rules (hidden characters, https-only links, report reasons and limits), and
+//     the feedback topics and limits;
 //   - site/upload.html: its maxlength attributes repeat FIELD_LIMITS.
 
 /** localStorage keys shared with the player. */
@@ -72,6 +73,15 @@ export const REPORT_REASONS = ['broken', 'not_original', 'offensive', 'other'];
 export const REPORT_OPTIONAL_DETAILS_REASON = 'broken';
 export const REPORT_DETAILS_MIN = 10;
 export const REPORT_DETAILS_MAX = 500;
+
+/**
+ * POST api/feedback (about the site itself): the topics, the details limit and the limits of the
+ * page and browser details the visitor may include. Must match site/_worker.js and tools/rules.py.
+ */
+export const FEEDBACK_KINDS = ['bug', 'feature', 'game', 'other'];
+export const FEEDBACK_DETAILS_MAX = 2000;
+export const FEEDBACK_PAGE_MAX = 300;
+export const FEEDBACK_AGENT_MAX = 400;
 
 /** ROM and cover rules for submissions. */
 export const MIN_ROM_BYTES = 32 * 1024;

@@ -210,11 +210,11 @@ class RoutesFileTests(unittest.TestCase):
 
     def test_every_worker_route_runs_the_worker(self):
         literals = set(re.findall(r"'(/api/[a-z/]*)'", self.worker))
-        self.assertTrue({"/api/submissions", "/api/reports", "/api/stats", "/api/plays", "/api/likes",
-                         "/api/admin/"} <= literals, literals)
+        self.assertTrue({"/api/submissions", "/api/reports", "/api/feedback", "/api/stats", "/api/plays",
+                         "/api/likes", "/api/admin/"} <= literals, literals)
         block = re.search(r"const ADMIN_ROUTES = \{(.*?)\};", self.worker, re.S).group(1)
         names = re.findall(r"^\s*([a-z]+):", block, re.M)
-        self.assertEqual(sorted(names), ["bans", "games", "overview", "reports", "session", "submissions"])
+        self.assertEqual(sorted(names), ["bans", "feedback", "games", "overview", "reports", "session", "submissions"])
         paths = literals | {f"/api/admin/{n}" for n in names} | {
             "/api/admin/submissions/abcdef-12345678/publish", "/api/admin/games/star-hopper", "/api/nope",
             "/admin", "/admin/", "/admin/index.html", "/admin/admin.js", "/_worker.js", "/_worker.js/x"}

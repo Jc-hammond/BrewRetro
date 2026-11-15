@@ -381,7 +381,7 @@ class OverviewTests(ApiServerCase):
         self.assertEqual((s, h["cache-control"]), (200, "no-store"))
         today = data["usage"]["day"]
         self.assertEqual(data, {
-            "pending": 0, "oldestPendingAt": None, "reports": 0, "bans": 0,
+            "pending": 0, "oldestPendingAt": None, "reports": 0, "feedback": 0, "bans": 0,
             "usage": {"day": today, "estimate": None, "limit": 100000, "sampled": False},
             "setup": {"publishing": True, "publishTarget": "site-folder", "email": False},
         })
@@ -391,12 +391,17 @@ class OverviewTests(ApiServerCase):
         s, _, _ = self.call("POST", "/api/reports", token=None, body=report,
                             headers={"Content-Type": "application/json", "CF-Connecting-IP": "10.8.0.1"})
         self.assertEqual(s, 201)
+        for i in range(2):
+            feedback = json.dumps({"kinds": ["bug"], "details": "The search box loses focus.", "website": ""}).encode()
+            s, _, _ = self.call("POST", "/api/feedback", token=None, body=feedback,
+                                headers={"Content-Type": "application/json", "CF-Connecting-IP": f"10.7.0.{i}"})
+            self.assertEqual(s, 201)
         ban = json.dumps({"sha256": "ab" * 32}).encode()
         self.assertEqual(self.call("POST", "/api/admin/bans", body=ban, headers={"Content-Type": "application/json"})[0], 200)
         _, _, data = self.call("GET", "/api/admin/overview")
         _, _, rec = self.call("GET", f"/api/admin/submissions/{first}")
-        self.assertEqual((data["pending"], data["oldestPendingAt"], data["reports"], data["bans"]),
-                         (2, rec["receivedAt"], 1, 1))
+        self.assertEqual((data["pending"], data["oldestPendingAt"], data["reports"], data["feedback"], data["bans"]),
+                         (2, rec["receivedAt"], 1, 2, 1))
         self.assertNotIn(TOKEN, json.dumps(data))
 
     def test_admin_only_and_get_only(self):

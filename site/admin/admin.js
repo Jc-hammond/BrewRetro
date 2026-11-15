@@ -7,6 +7,7 @@
 //   #reports, #reports/<id> open reports and one in full                      reports.js
 //   #bans                  banned ROMs                                        bans.js
 //   #library               the live games, and Remove                         games.js
+//   #feedback              what visitors said about the site, and Done        feedback.js
 // Shared: api.js (the admin API), signin.js (the front door), nav.js (tabs and counts), keys.js
 // (shortcuts and the help dialog), ui.js (toast, dialogs, states), library.js (the live catalog),
 // cartridge.js, flags.js, slug.js.
@@ -14,6 +15,7 @@ import { initShell } from '../assets/js/shell.js';
 import { request, whenSignedOut } from './api.js';
 import { showBans } from './bans.js';
 import { showSubmission } from './desk.js';
+import { showFeedback } from './feedback.js';
 import { showLibrary } from './games.js';
 import { showHome } from './home.js';
 import { initKeys, setViewKeys } from './keys.js';
@@ -28,6 +30,7 @@ let session = null; // { signedIn, publishing, publishTarget } while signed in
 
 const TAB_OF = {
   submission: 'submissions', review: 'submissions', submissions: 'submissions', reports: 'reports', bans: 'bans', library: 'library',
+  feedback: 'feedback',
 };
 
 function route() {
@@ -43,6 +46,7 @@ function route() {
   else if (name === 'reports') showReports();
   else if (name === 'bans') showBans();
   else if (name === 'library') showLibrary(session);
+  else if (name === 'feedback') showFeedback();
   else showHome();
 }
 

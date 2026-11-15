@@ -176,3 +176,40 @@ has its own tab, Library, and a Remove game button on a report.
 - Locally the same route edits the served site folder, as publishing does. `remove_game.py` stays
   as the offline way; `review.py` got no remove command, because its `approve` edits the local
   checkout and a `remove` that commits on GitHub would behave unlike its neighbours.
+
+## 8. Feedback about the site
+
+Visitors had one way to speak up, a report about one game. A Feedback button now sits in every
+public page's footer, for the site itself: a bug, a feature request, a game that won't run,
+anything else.
+
+- The button is in the footer beside "About and how to install", not in the header: the header
+  nav has no room for a fourth item at 382px, and the footer is where every page already keeps
+  its secondary links. It is a small key with a speech-bubble icon, 44px tall on touch screens,
+  hidden until script runs (the form needs it). `feedback.js` loads on the first press, so pages
+  pay nothing for it. The self-contained 404 page links to `index.html#feedback` instead, which
+  opens the form there.
+- The form is the report dialog's twin (same `<dialog>`, focus handling, error words, honeypot,
+  thank-you state), laid out after a reference the owner supplied: the title and ×, optional
+  topic pills that wrap (`aria-pressed`, the + turns into a tick), one required box, one tick box
+  (on by default) for the page's address and browser details, with "What's included" showing the
+  exact values, an optional email, then a divider, who reads it, and Cancel / Send feedback.
+  Send stays enabled and an empty box gets an inline error, as reports do. The divider, note and
+  buttons are pinned to the dialog's bottom edge, so on a phone held sideways the fields scroll
+  and Send stays in reach; the form is compact enough that at 382×580 nothing scrolls.
+- The context sent is the path and query without the #hash (a hash can carry anything), the
+  browser's own description, the window size and whether it runs as an installed app. Nothing
+  else is attached.
+- `POST /api/feedback` follows `POST /api/reports` check for check, with its own limits (8 KB
+  body, 2,000 characters, 5 a day per client, 100 waiting) and counter. Like reports it skips the
+  word lists: feedback may need to quote what it is about. It is two KV writes per stored item
+  (the item and the per-client counter), as for a report; counting by listing would have saved a
+  write but spent a list operation (1,000 a day) on every refused request.
+- The owner is told the topics only, in Discord and email, never the words or the email.
+- The admin page lists every piece in full from one request (the list reads each item, at most
+  100), so the tab never asks once per card. Done asks first, as Dismiss does, then deletes.
+  Feedback is the sixth tab (`6`), with a count beside it and a fourth tile on Home. On phones
+  the tabs share the row equally and, only on the narrowest screens with every count showing,
+  the row scrolls sideways instead of widening the page.
+- `review.py` got `feedback`, `feedback-show <id>` and `feedback-done <id> --yes`, as reports have
+  `reports`, `report` and `dismiss`.

@@ -1,5 +1,5 @@
 // Home: "what needs me?" Today's date and the next thing to do, big tiles for the waiting games,
-// open reports and bans, today's request meter, and what is switched on, from one
+// open reports, feedback to read and bans, today's request meter, and what is switched on, from one
 // GET api/admin/overview.
 import { el } from '../assets/js/dom.js';
 import { request } from './api.js';
@@ -28,6 +28,7 @@ function tiles(o) {
       note: o.pending ? `Oldest sent ${agoWords(o.oldestPendingAt)}` : '',
     }),
     tile({ href: '#reports', n: o.reports, cls: 'tile-reports', attention: o.reports > 0, name: o.reports === 1 ? 'Open report' : 'Open reports' }),
+    tile({ href: '#feedback', n: o.feedback, cls: 'tile-feedback', attention: o.feedback > 0, name: 'Feedback to read' }),
     tile({ href: '#bans', n: o.bans, cls: 'tile-bans', attention: false, name: o.bans === 1 ? 'Banned ROM' : 'Banned ROMs' }));
 }
 
@@ -111,8 +112,9 @@ function headline(o) {
   let next;
   if (o.pending) next = el('a', { class: 'btn btn-primary btn-go', href: '#review' }, 'Start reviewing', el('span', { 'aria-hidden': 'true' }, '→'));
   else if (o.reports) next = el('a', { class: 'btn btn-primary btn-go', href: '#reports' }, 'Open reports', el('span', { 'aria-hidden': 'true' }, '→'));
+  else if (o.feedback) next = el('a', { class: 'btn btn-primary btn-go', href: '#feedback' }, 'Read feedback', el('span', { 'aria-hidden': 'true' }, '→'));
   return el('header', { class: 'home-head' }, el('h1', {}, date),
-    next ? el('div', { class: 'actions' }, next) : el('p', { class: 'lede' }, 'All clear. New games and reports show up here.'));
+    next ? el('div', { class: 'actions' }, next) : el('p', { class: 'lede' }, 'All clear. New games, reports and feedback show up here.'));
 }
 
 function skeleton() {
@@ -120,7 +122,7 @@ function skeleton() {
     el('span', { class: 'tile-led' }), el('span', { class: 'tile-lcd' }, '--'), bar('60%'), bar('80%'));
   return [
     el('header', { class: 'home-head' }, bar('60%', 'bar-h1'), bar('11em', 'bar-btn'), el('p', { class: 'visually-hidden' }, 'Loading…')),
-    el('div', { class: 'tiles' }, blankTile(), blankTile(), blankTile()),
+    el('div', { class: 'tiles' }, blankTile(), blankTile(), blankTile(), blankTile()),
     el('div', { class: 'home-grid' }, el('div', { class: 'panel-box is-blank' }), el('div', { class: 'panel-box is-blank' })),
   ];
 }
@@ -134,7 +136,7 @@ export async function showHome() {
     if (live() && err.status !== 401) showView(el('h1', { class: 'visually-hidden' }, 'Home'), failureState(err, showHome));
     return;
   }
-  setCounts({ pending: o.pending, reports: o.reports });
+  setCounts({ pending: o.pending, reports: o.reports, feedback: o.feedback });
   if (!live()) return;
   showView(headline(o), tiles(o), el('div', { class: 'home-grid' }, meter(o.usage), setup(o.setup)));
 }

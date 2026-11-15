@@ -7,6 +7,7 @@ returns. Same routes, check order, status codes and error codes as production; s
     KV sub:/rom:/cover:/sha: keys       <pending dir>/<id>/record.json, rom.gbc, cover.png
     KV ban:<sha256> keys                <pending dir>/bans.json
     KV rep:<id> keys                    <pending dir>/reports/<id>.json
+    KV fb:<id> keys                     <pending dir>/feedback/<id>.json
     D1 database DB                      a sqlite3 file running the worker's own SQL (statsdb.py)
     secret ADMIN_TOKEN                  env BREW_RETRO_ADMIN_TOKEN (default dev-token-local-only)
     var ADMIN_HOST                      serve.py --admin-host (default: none, admin on any host)
@@ -45,8 +46,9 @@ from catalog import (
 from files import atomic_write_text
 from moderation import WordFilter
 from rules import (
-    ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN, BAN_BODY_MAX, DAILY_REQUEST_LIMIT, BAN_REASON_MAX, EMAIL_MAX, EMAIL_RE, PUBLISH_BODY_MAX,
-    QUEUE_MAX, REPORT_BODY_MAX, REPORT_DETAILS_MAX, REPORT_DETAILS_MIN, REPORT_REASONS, REPORTS_OPEN_MAX,
+    ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN, BAN_BODY_MAX, DAILY_REQUEST_LIMIT, BAN_REASON_MAX, EMAIL_MAX, EMAIL_RE,
+    FEEDBACK_AGENT_MAX, FEEDBACK_BODY_MAX, FEEDBACK_DETAILS_MAX, FEEDBACK_KINDS, FEEDBACK_OPEN_MAX, FEEDBACK_PAGE_MAX,
+    FEEDBACK_PER_DAY, PUBLISH_BODY_MAX, QUEUE_MAX, REPORT_BODY_MAX, REPORT_DETAILS_MAX, REPORT_DETAILS_MIN, REPORT_REASONS, REPORTS_OPEN_MAX,
     REPORTS_PER_DAY, SESSION_BODY_MAX, SESSION_COOKIE, SESSION_LABEL, SESSION_MAX_AGE_S, SHA256_RE, SLUG_MAX,
     STATS_BODY_MAX, STATS_MAX_AGE, SUBMISSION_BODY_MAX, SUBMISSIONS_PER_DAY, client_day_hash, is_valid_id,
     is_valid_slug, is_valid_voter, iso_timestamp, new_submission_id, utc_day,
@@ -65,8 +67,14 @@ PUBLISH_TARGET = "site-folder"
 ROUTE_ITEM = re.compile(r"^/api/admin/submissions/([^/]+)(/rom|/cover|/publish)?$")
 ROUTE_BAN = re.compile(r"^/api/admin/bans/([^/]+)$")
 ROUTE_REPORT = re.compile(r"^/api/admin/reports/([^/]+)$")
+ROUTE_FEEDBACK = re.compile(r"^/api/admin/feedback/([^/]+)$")
 ROUTE_GAME = re.compile(r"^/api/admin/games/([^/]+)$")
 REPORT_FIELDS = ("slug", "reason", "details", "contactEmail", "website")
+FEEDBACK_FIELDS = ("kinds", "details", "contactEmail", "context", "website")
+CONTEXT_FIELDS = ("page", "userAgent", "viewport", "standalone")
+# The page's path and query (percent-encoded, so printable ASCII), never a #hash; as the worker's.
+PAGE_RE = re.compile(r"^/[\x21\x22\x24-\x7E]*\Z")
+VIEWPORT_RE = re.compile(r"^[0-9]{1,5}x[0-9]{1,5}\Z")
 BEARER_RE = re.compile(r"^Bearer[ ]+(\S+)\s*\Z")
 SESSION_VALUE_RE = re.compile(r"^(\d{1,16})\.([0-9a-f]{64})\Z")
 SAFE_METHODS = ("GET", "HEAD")
@@ -301,16 +309,17 @@ class BanStore:
         atomic_write_text(self.path, json.dumps(bans, indent=2, ensure_ascii=False) + "\n")
 
 
-class ReportStore:
-    """Reports as <pending dir>/reports/<id>.json."""
+class ItemStore:
+    """A queue of JSON items (the worker's rep:<id> or fb:<id> keys) as <pending dir>/<folder>/<id>.json."""
 
-    def __init__(self, pending_dir: str) -> None:
-        self.dir = os.path.join(pending_dir, "reports")
+    def __init__(self, pending_dir: str, folder: str, missing: str) -> None:
+        self.dir = os.path.join(pending_dir, folder)
+        self.missing = missing
         self.lock = threading.Lock()
 
     def _path(self, rep_id: str) -> str:
         if not is_valid_id(rep_id):
-            raise ApiError(404, "not_found", "No such report.")
+            raise ApiError(404, "not_found", self.missing)
         return os.path.join(self.dir, rep_id + ".json")
 
     def ids(self) -> List[str]:
@@ -351,13 +360,15 @@ class LocalApi:
         self.site_dir = site_dir
         self.submissions = SubmissionStore(pending_dir)
         self.bans = BanStore(pending_dir)
-        self.reports = ReportStore(pending_dir)
+        self.reports = ItemStore(pending_dir, "reports", "No such report.")
+        self.feedback = ItemStore(pending_dir, "feedback", "No such feedback.")
         self.admin_token = admin_token or ""
         self.admin_host = admin_host.strip().lower() if admin_host and admin_host.strip() else None
         self.stats = stats
         self.words = words
         self.now = now
-        # Daily counters: "rl:<day>:<client hash>" (submissions), "rlr:<day>:<client hash>" (reports).
+        # Daily counters: "rl:<day>:<client hash>" (submissions), "rlr:<day>:<client hash>" (reports),
+        # "rlf:<day>:<client hash>" (feedback).
         self.rate: Dict[str, int] = {}
         self.publish_lock = threading.Lock()  # one catalog edit at a time
 
@@ -391,6 +402,9 @@ class LocalApi:
         if path == "/api/reports":
             _allow(req.method, "POST")
             return self._report(req)
+        if path == "/api/feedback":
+            _allow(req.method, "POST")
+            return self._feedback(req)
         if path == "/api/admin/session":
             return self._session(req)
         if path == "/api/admin/overview":
@@ -420,7 +434,16 @@ class LocalApi:
         if m:
             _allow(req.method, "GET, DELETE")
             self._authorize(req)
-            return self._report_item(req.method, m.group(1))
+            return self._queue_item(self.reports, req.method, m.group(1))
+        if path == "/api/admin/feedback":
+            _allow(req.method, "GET")
+            self._authorize(req)
+            return json_response(200, {"feedback": self._feedback_items()})
+        m = ROUTE_FEEDBACK.match(path)
+        if m:
+            _allow(req.method, "GET, DELETE")
+            self._authorize(req)
+            return self._queue_item(self.feedback, req.method, m.group(1))
         m = ROUTE_GAME.match(path)
         if m:
             _allow(req.method, "DELETE")
@@ -528,8 +551,7 @@ class LocalApi:
                            f"You have reached today's limit of {REPORTS_PER_DAY} reports. Please try again tomorrow (UTC).")
 
         # 3. Honeypot: look like success, store nothing.
-        honey = body.get("website")
-        if honey is not None and (not isinstance(honey, str) or js_trim(honey) != ""):
+        if _honeypot_filled(body):
             return json_response(201, {"id": new_submission_id()})
 
         # 4. Fields. The word lists do not apply: a report may need to quote what it is about.
@@ -540,9 +562,7 @@ class LocalApi:
         details = clean_text(body, "details", "Details", 0, REPORT_DETAILS_MAX, multiline=True, visible=True) or ""
         if reason != "broken" and js_length(details) < REPORT_DETAILS_MIN:
             raise ApiError(400, "invalid_field", "Please describe the problem in at least 10 characters.", "details")
-        email = clean_text(body, "contactEmail", "Contact email", 0, EMAIL_MAX)
-        if email is not None and not EMAIL_RE.match(email):
-            raise ApiError(400, "invalid_field", "Contact email does not look like an email address.", "contactEmail")
+        email = _optional_email(body)
         if slug not in self._catalog_slugs():
             raise _unknown_game()
 
@@ -570,18 +590,62 @@ class LocalApi:
         items.sort(key=lambda r: (str(r.get("receivedAt") or ""), r["id"]))
         return items
 
-    def _report_item(self, method: str, rep_id: str) -> Response:
-        missing = ApiError(404, "not_found", "No such report.")
-        if not is_valid_id(rep_id):
+    def _queue_item(self, store: ItemStore, method: str, item_id: str) -> Response:
+        """GET or DELETE one report or piece of feedback."""
+        missing = ApiError(404, "not_found", store.missing)
+        if not is_valid_id(item_id):
             raise missing
         if method == "DELETE":
-            if not self.reports.delete(rep_id):
+            if not store.delete(item_id):
                 raise missing
             return json_response(200, {"deleted": True})
-        rep = self.reports.get(rep_id)
-        if rep is None:
+        item = store.get(item_id)
+        if item is None:
             raise missing
-        return json_response(200, rep)
+        return json_response(200, item)
+
+    # --- POST /api/feedback ----------------------------------------------------------------
+    def _feedback(self, req: Request) -> Response:
+        # 1. At most 8 KB of JSON with only the known fields.
+        body = _read_json_object(req, FEEDBACK_BODY_MAX, FEEDBACK_FIELDS)
+
+        # 2. Rate limit (counted only when feedback is stored).
+        key = self._rate_key(req.client, "rlf")
+        if self.rate.get(key, 0) >= FEEDBACK_PER_DAY:
+            raise ApiError(429, "rate_limited",
+                           f"You have reached today's limit of {FEEDBACK_PER_DAY} messages. Please try again tomorrow (UTC).")
+
+        # 3. Honeypot: look like success, store nothing.
+        if _honeypot_filled(body):
+            return json_response(201, {"id": new_submission_id()})
+
+        # 4. Fields, with the text rules of reports: hidden characters, not the word lists.
+        kinds = _feedback_kinds(body)
+        details = clean_text(body, "details", "Details", 1, FEEDBACK_DETAILS_MAX, multiline=True, visible=True)
+        email = _optional_email(body)
+        context = _feedback_context(body)
+
+        with self.feedback.lock:
+            # 5. Waiting-feedback cap.
+            if len(self.feedback.ids()) >= FEEDBACK_OPEN_MAX:
+                raise ApiError(503, "queue_full", "Too much feedback is waiting right now. Please try again in a few days.")
+            # 6. Store and count.
+            item_id = new_submission_id()
+            item: Dict[str, Any] = {"id": item_id, "receivedAt": iso_timestamp(self.now()), "kinds": kinds,
+                                    "details": details}
+            if email is not None:
+                item["contactEmail"] = email
+            if context is not None:
+                item["context"] = context
+            self.feedback.save(item)
+            self.rate[key] = self.rate.get(key, 0) + 1
+        return json_response(201, {"id": item_id})
+
+    def _feedback_items(self) -> List[Dict[str, Any]]:
+        """Every piece of feedback in full, oldest first, as the worker's list."""
+        items = [i for i in map(self.feedback.get, self.feedback.ids()) if i is not None]
+        items.sort(key=lambda i: (str(i.get("receivedAt") or ""), str(i.get("id") or "")))
+        return items
 
     # --- /api/admin/bans ---------------------------------------------------------------------
     def _bans_list(self) -> Response:
@@ -662,6 +726,7 @@ class LocalApi:
             "pending": len(pending),
             "oldestPendingAt": pending[0]["receivedAt"] if pending else None,
             "reports": len(self.reports.ids()),
+            "feedback": len(self.feedback.ids()),
             "bans": len(self.bans.all()),
             # Nothing here samples requests: serve.py answers every static file too, and the
             # free plan's limit does not apply.
@@ -865,6 +930,72 @@ def _remove_body(req: Request) -> Tuple[bool, Optional[str]]:
     if "ban" in body and not isinstance(body["ban"], bool):
         raise ApiError(400, "invalid_field", "ban must be true or false.", "ban")
     return body.get("ban") is True, _ban_reason(body)
+
+
+def _honeypot_filled(body: Dict[str, Any]) -> bool:
+    """The `website` honeypot of a public form: anything but absent, null or blank text means a bot."""
+    honey = body.get("website")
+    return honey is not None and (not isinstance(honey, str) or js_trim(honey) != "")
+
+
+def _optional_email(body: Dict[str, Any]) -> Optional[str]:
+    """The optional `contactEmail` of a report or feedback; None when empty."""
+    email = clean_text(body, "contactEmail", "Contact email", 0, EMAIL_MAX)
+    if email is not None and not EMAIL_RE.match(email):
+        raise ApiError(400, "invalid_field", "Contact email does not look like an email address.", "contactEmail")
+    return email
+
+
+def _feedback_kinds(body: Dict[str, Any]) -> List[str]:
+    """The optional `kinds`: values from FEEDBACK_KINDS, each once, in that order ([] when absent)."""
+    raw = body.get("kinds")
+    if raw is None:
+        return []
+    # isinstance(True, str) is False, and a list of non-strings never matches, as in the worker.
+    if not isinstance(raw, list) or len(raw) > len(FEEDBACK_KINDS) or \
+            not all(isinstance(k, str) and k in FEEDBACK_KINDS for k in raw):
+        raise ApiError(400, "invalid_field",
+                       f"kinds must be a list of at most {len(FEEDBACK_KINDS)} of: {', '.join(FEEDBACK_KINDS)}.", "kinds")
+    return [k for k in FEEDBACK_KINDS if k in raw]
+
+
+def _feedback_context(body: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The optional `context` { page?, userAgent?, viewport?, standalone? }; every problem is on
+    the field `context`, as in the worker."""
+    raw = body.get("context")
+    if raw is None:
+        return None
+
+    def bad(message: str) -> ApiError:
+        return ApiError(400, "invalid_field", message, "context")
+
+    if not isinstance(raw, dict):
+        raise bad("context must be an object.")
+    for key in raw:
+        if key not in CONTEXT_FIELDS:
+            raise bad(f'Unknown field "context.{key[:40]}".')
+    out: Dict[str, Any] = {}
+    if "page" in raw:
+        page = raw["page"]
+        if not isinstance(page, str) or js_length(page) > FEEDBACK_PAGE_MAX or not PAGE_RE.match(page):
+            raise bad(f"context.page must be the page's path and query (no #), at most {FEEDBACK_PAGE_MAX} characters.")
+        out["page"] = page
+    if "userAgent" in raw:
+        try:
+            agent = clean_text(raw, "userAgent", "context.userAgent", 0, FEEDBACK_AGENT_MAX, visible=True)
+        except SubmissionError as e:
+            raise bad(e.message)
+        if agent is not None:
+            out["userAgent"] = agent
+    if "viewport" in raw:
+        if not isinstance(raw["viewport"], str) or not VIEWPORT_RE.match(raw["viewport"]):
+            raise bad("context.viewport must look like 390x844.")
+        out["viewport"] = raw["viewport"]
+    if "standalone" in raw:
+        if not isinstance(raw["standalone"], bool):
+            raise bad("context.standalone must be true or false.")
+        out["standalone"] = raw["standalone"]
+    return out or None
 
 
 def _ban_reason(body: Dict[str, Any]) -> Optional[str]:

@@ -233,7 +233,7 @@ export default function register({
     const half = W.usageEmail(50, 50020, at);
     eq(half.subject, "Brew Retro has used 50% of today's free requests");
     for (const part of ['about 50,020 of the 100,000 requests a day', 'If it reaches 100%',
-      'Stops working: play counts, likes, uploads, reports and the admin page.',
+      'Stops working: play counts, likes, uploads, reports, feedback and the admin page.',
       'Keeps working: every page of the site, and the games themselves still load and play.',
       'It resets at 00:00 UTC, in about 3 hours.', 'Workers Paid plan removes this daily limit']) {
       assert(half.text.includes(part), 'has: ' + part);

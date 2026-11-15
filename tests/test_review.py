@@ -288,6 +288,43 @@ class ReviewTests(ApiServerCase):
         self.assertEqual(self.review("reports")[1].strip(), "No open reports.")
         self.assertNotIn(TOKEN, out + err)
 
+    def test_feedback_show_done(self):
+        code, out, _ = self.review("feedback")
+        self.assertEqual((code, out.strip()), (0, "No feedback waiting."))
+        body = json.dumps({"kinds": ["bug", "feature"], "details": "The search box loses focus.\nOn every page.",
+                           "contactEmail": "sender@example.com",
+                           "context": {"page": "/index.html?q=x", "userAgent": "Test/1.0", "viewport": "390x844",
+                                       "standalone": True}}).encode()
+        status, _, data = self.call("POST", "/api/feedback", token=None, body=body,
+                                    headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 201, data)
+        item_id = data["id"]
+        code, out, err = self.review("feedback")
+        self.assertEqual(code, 0, err)
+        self.assertIn(item_id, out)
+        self.assertIn("bug, feature", out)
+        self.assertIn("The search box loses focus. On every page.", out)
+        self.assertNotIn("sender@example.com", out)
+        self.assertIn("1 waiting.", out)
+        code, out, err = self.review("feedback-show", item_id)
+        self.assertEqual(code, 0, err)
+        self.assertIn("sender@example.com  (private: never publish)", out)
+        self.assertIn("/index.html?q=x", out)
+        self.assertIn("Test/1.0", out)
+        self.assertIn("installed on the home screen", out)
+        self.assertIn("The search box loses focus.\n" + " " * 12 + "On every page.", out)
+        code, _, err = self.review("feedback-show", "nope")
+        self.assertEqual(code, 1)
+        self.assertIn("not a feedback id", err)
+        code, _, err = self.review("feedback-done", item_id)
+        self.assertEqual(code, 1)
+        self.assertIn("--yes", err)
+        code, out, err = self.review("feedback-done", item_id, "--yes")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"Marked done and deleted feedback {item_id}.", out)
+        self.assertEqual(self.review("feedback")[1].strip(), "No feedback waiting.")
+        self.assertNotIn(TOKEN, out + err)
+
     def test_bad_ids_are_refused_before_any_request(self):
         for bad in ("../x", "ABCDEF-01234567", "abcdef-01234567/rom"):
             with mock.patch.object(review.AdminClient, "request", side_effect=AssertionError("no request")):

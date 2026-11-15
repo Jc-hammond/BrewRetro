@@ -49,6 +49,8 @@
     .btn:active { transform:translateY(2px); box-shadow:0 1px 0 var(--line-strong); }
     :focus-visible { outline:3px solid var(--accent-ink); outline-offset:2px; border-radius:4px; }
     footer { border-top:2px solid var(--ink); padding:24px 16px 40px; color:var(--muted); font-size:.875rem; text-align:center; }
+    footer p { margin:8px auto 0; }
+    footer a { display:inline-flex; align-items:center; min-height:44px; color:var(--ink); }
     @media (prefers-reduced-motion: reduce) { .btn:active { transform:none; } }
   </style>
 </head>
@@ -68,6 +70,8 @@
   </main>
   <footer>
     Brew Retro is a fan project. It is not affiliated with or endorsed by ModRetro, OpenAI or Nintendo.
+    <!-- The feedback form needs the site's own scripts, so it opens on the library page. -->
+    <p><a href="/index.html#feedback" data-page="index.html#feedback">Send feedback</a></p>
   </footer>
   <script>
     // This page is served for any missing path, however deep, so links relative to it would lead

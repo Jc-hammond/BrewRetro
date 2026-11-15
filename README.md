@@ -20,9 +20,9 @@ python3 tools/serve.py
 ```
 
 Open http://127.0.0.1:8000/ (`--port` for another port). Reloads always show your latest edits.
-The local server also runs the whole API, so uploads, reports, play counts and likes work:
-submissions are kept in `.local/<id>/`, ROM bans in `.local/bans.json`, reports in
-`.local/reports/` and stats in `.local/stats.sqlite3` (`--pending-dir` and `--stats-db` put them
+The local server also runs the whole API, so uploads, reports, feedback, play counts and likes
+work: submissions are kept in `.local/<id>/`, ROM bans in `.local/bans.json`, reports in
+`.local/reports/`, feedback in `.local/feedback/` and stats in `.local/stats.sqlite3` (`--pending-dir` and `--stats-db` put them
 elsewhere). The local admin token is `dev-token-local-only` unless
 `BREW_RETRO_ADMIN_TOKEN` is set; the admin page is http://127.0.0.1:8000/admin/.
 
@@ -55,7 +55,8 @@ stops the same ROM being submitted again. To inspect a ROM:
 
 Open https://admin.playbrewretro.com and sign in with the `ADMIN_TOKEN` secret (a password
 manager can keep it; you stay signed in on that browser for 7 days). **Home** says what needs
-you: how many games are waiting, open reports, bans, today's request meter and what is set up.
+you: how many games are waiting, open reports, feedback to read, bans, today's request meter and
+what is set up.
 **Start reviewing** opens the review desk on the oldest waiting game: it is ready to play in the
 site's own handheld (press Play), beside everything players will see and what only you see, with
 anything flagged called out on top. Then, in the bar at the bottom:
@@ -71,9 +72,10 @@ Every action asks first; then the desk moves on to the next waiting game. Press 
 shortcuts. Reports shows open reports (open one for the details, the live game and Remove game;
 dismiss it when dealt with); Bans lists banned ROMs and lifts bans. **Library** shows the live
 games; **Remove** takes one out as one commit (it leaves the site a minute or two later; its plays
-and likes are kept) and, if you tick the box, bans its ROM as well.
+and likes are kept) and, if you tick the box, bans its ROM as well. **Feedback** shows what
+visitors said about the site itself; press **Done** on one once dealt with (it is deleted).
 
-New submissions and reports, and the daily request limit filling up, can be emailed to you (see
+New submissions, reports and feedback, and the daily request limit filling up, can be emailed to you (see
 One-time Cloudflare setup). The same work is still possible from the command line:
 
 ```bash
@@ -115,6 +117,13 @@ own work, it's offensive, something else). `reports` lists the open ones, oldest
 published); `dismiss <id> --yes` deletes it once dealt with. To take a game down, press Remove
 game on the report (or Remove under Library); without the admin page, run `remove_game.py`, ban
 its ROM, commit and push.
+
+**Feedback.** Every public page has a **Feedback** button in its footer (the 404 page links to it
+on the library): a bug, a feature request, a game that won't run or anything else about the site,
+with the page's address and browser details if the visitor leaves that ticked, and an optional
+email for a reply. `feedback` lists it all, oldest first; `feedback-show <id>` shows one in full
+(the email is private, never published); `feedback-done <id> --yes` deletes one once dealt with.
+Feedback is not checked against the word lists, as reports aren't.
 
 To try the whole flow locally, run `python3 tools/serve.py`, submit a game on
 http://127.0.0.1:8000/upload.html, then use `BREW_RETRO_URL=http://127.0.0.1:8000
@@ -170,10 +179,10 @@ Variables and Secrets), for Production and Preview if you use it:
    Email Service, a paid feature, is
    `https://api.cloudflare.com/client/v4/accounts/<account id>/email/sending/send`),
    **`ALERT_EMAIL_TO`** and **`ALERT_EMAIL_FROM`** (a sender the provider has verified). You get
-   an email for each submission and report (at most 30 a day) and when the free plan's 100,000
-   daily requests are 50%, 80% and 100% used.
-7. Optional **`DISCORD_WEBHOOK_URL`**: a channel webhook that announces each new submission and
-   report (never with a contact email or a report's details).
+   an email for each submission, report and piece of feedback (at most 30 a day) and when the
+   free plan's 100,000 daily requests are 50%, 80% and 100% used.
+7. Optional **`DISCORD_WEBHOOK_URL`**: a channel webhook that announces each new submission,
+   report and piece of feedback (never with a contact email, a report's details or feedback's words).
 8. Redeploy so the bindings take effect.
 
 `site/_routes.json` makes only `/api/*` and the admin page run the worker, so browsing and playing

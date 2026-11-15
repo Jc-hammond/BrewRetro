@@ -977,6 +977,84 @@ a.tag:hover { background: var(--sunk); }
 .report-id .label { color: var(--muted); }
 .report-id code { padding: 4px 8px; border-radius: 6px; background: var(--sunk); color: var(--ink); font-size: 0.9rem; word-break: break-all; }
 
+/* ----- Feedback: the footer's button and its form (feedback.js), the report dialog's twin ----- */
+
+.footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.feedback-open { color: var(--ink); }
+.feedback-open svg { width: 16px; height: 16px; }
+
+/* Compact, so on a phone the whole form and its buttons fit without scrolling. --fb-pad is the
+   dialog's inner padding, which the pinned footer reaches across. What takes focus (a field, the
+   error box) scrolls clear of that footer. */
+.feedback { --fb-pad: 18px; scroll-padding-bottom: 130px; }
+.feedback .report-inner { padding: 14px var(--fb-pad) var(--fb-pad); }
+@media (max-width: 420px) {
+  .feedback { --fb-pad: 12px; width: calc(100% - 16px); max-height: calc(100% - 16px); }
+}
+.feedback-head { align-items: center; margin-bottom: 10px; }
+.feedback-head .report-title { font-size: 1.6rem; }
+.feedback-head .report-close { margin: -8px -10px -8px 0; }
+.feedback-kinds { margin: 0 0 10px; padding: 0; border: 0; min-width: 0; }
+/* Pills that wrap, drawn 34px tall; a pressed one is the library's pressed chip, its + turned into
+   a tick. On touch screens an invisible strip above and below makes each a 44px target, and the
+   10px between rows keeps those strips from overlapping. */
+.feedback-kinds .chips { gap: 10px 6px; }
+.feedback-chip { position: relative; gap: 5px; min-height: 34px; padding: 4px 12px 4px 9px; border-radius: 999px; font-size: 0.875rem; }
+@media (pointer: coarse) {
+  .feedback-chip { min-height: 34px; }
+  /* From the padding box: 1px border + 5px each way = 44px in all. */
+  .feedback-chip::after { content: ""; position: absolute; inset: -6px -1px; }
+}
+.feedback-chip svg { width: 13px; height: 13px; flex: none; }
+.feedback-chip .is-check, .feedback-chip[aria-pressed="true"] .is-plus { display: none; }
+.feedback-chip[aria-pressed="true"] .is-check { display: block; color: var(--accent-ink); }
+.feedback-chip:focus-visible { border-radius: 999px; }
+.feedback-form .field { margin-bottom: 10px; }
+.feedback-form textarea { min-height: 0; }
+.feedback-form .field > label { margin-bottom: 4px; }
+.feedback-form input[type="email"] { min-height: 44px; padding-block: 8px; }
+.feedback-context { margin-bottom: 6px; }
+.feedback-context .field-check { align-items: center; row-gap: 0; }
+.feedback-context .field-check > label { display: flex; align-items: center; min-height: 44px; font-size: 0.94rem; line-height: 1.35; cursor: pointer; }
+/* "What's included" sits close under the tick box; its 44px target overlaps the gap around it. */
+.feedback-context-more { margin: -8px 0 0 34px; }
+.feedback-context-more summary { margin-block: -6px; }
+.feedback-context-more[open] summary { margin-bottom: 0; }
+.feedback-context-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 8px; font-size: 0.85rem; }
+.feedback-context-list dt { color: var(--muted); }
+.feedback-context-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.feedback-context-list code { font-size: 0.8rem; }
+/* The divider, who reads it and the buttons: pinned to the dialog's bottom edge, so on a short
+   screen (a phone on its side) the fields scroll and Send stays in reach. */
+.feedback-foot {
+  position: sticky;
+  bottom: 0;
+  margin: 4px calc(-1 * var(--fb-pad)) calc(-1 * var(--fb-pad));
+  padding: 10px var(--fb-pad) 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.report-inline .feedback-foot { position: static; }
+.feedback-note { margin: 0 0 10px; color: var(--muted); font-size: 0.85rem; line-height: 1.45; }
+.feedback-foot .report-nav { margin-top: 0; }
+/* A short screen: a three-line box (it still grows by hand). */
+@media (max-height: 640px) { .feedback-form textarea { height: calc(3 * 1.5em + 22px); } }
+/* A phone on its side: less padding, and the note beside the buttons, so the fields get the room. */
+@media (max-height: 480px) {
+  .feedback { max-height: calc(100% - 16px); }
+  .feedback .report-inner { padding-top: 10px; }
+  .feedback-head { margin-bottom: 6px; }
+  .feedback-head .report-title { font-size: 1.4rem; }
+  .feedback-foot { padding-top: 8px; padding-bottom: 10px; }
+}
+@media (max-height: 480px) and (min-width: 560px) {
+  .feedback { width: min(720px, calc(100% - 2 * var(--gutter))); scroll-padding-bottom: 76px; }
+  .feedback-foot { display: flex; align-items: center; gap: 16px; }
+  .feedback-note { flex: 1; margin: 0; font-size: 0.8rem; }
+  .feedback-foot .report-nav { flex: none; }
+}
+.feedback .report-done { padding-bottom: 4px; }
+
 
 /* ========== 7. About (about.html) ========== */
 
