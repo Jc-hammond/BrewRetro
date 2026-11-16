@@ -2,6 +2,23 @@
   "version": 1,
   "games": [
     {
+      "slug": "starforge",
+      "title": "Starforge",
+      "description": "Battle alien swarms across three missions. Collect cores from marked carriers to evolve your ship with rapid, spread, plasma, and shield upgrades. A fires, hold/release B charges a shot, and Select unleashes an EMP. Each mission has its own music and boss.",
+      "creator": { "name": "Connor" },
+      "tags": ["arcade", "shooter"],
+      "addedAt": "2026-11-15",
+      "rom": {
+        "path": "games/starforge/starforge.gbc",
+        "sizeBytes": 131072,
+        "sha256": "9fc03b3d58077a13dbb67885a5b7cd2e5c55b5a27a93922b872d96c744ae4bb1",
+        "cgb": "only"
+      },
+      "cover": "games/starforge/cover.png",
+      "verifiedOnChromatic": true,
+      "concept": "An arcade space shooter built around choosing which alien technology to salvage. Marked carriers reveal their upgrades before you shoot them, your fighter visibly evolves, and committed enemy dives reward positioning. Three missions build toward distinct guardians, with mission checkpoints and player-paced stage transitions."
+    },
+    {
       "slug": "parcel-panic",
       "title": "Parcel Panic",
       "description": "Run a four-lane sorting line. Send parcels down the right lane and catch the returns before they pile up, for three rounds.",
