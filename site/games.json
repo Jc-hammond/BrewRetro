@@ -90,24 +90,6 @@
       "verifiedOnChromatic": false
     },
     {
-      "slug": "pocket-jumper",
-      "title": "Pocket Jumper",
-      "description": "A tiny red explorer crosses four stretches of floating ledges, gaps and purple critters. Collect twenty coins, bounce on critters, and reach the flag.",
-      "creator": { "name": "Nirmal Utwani", "url": "https://github.com/nirmal91/chromatic-modretro-games" },
-      "tags": ["platformer", "adventure"],
-      "addedAt": "2026-11-15",
-      "rom": {
-        "path": "games/pocket-jumper/pocket-jumper.gbc",
-        "sizeBytes": 32768,
-        "sha256": "9b9daa83e43624c915bc433b33cbcbd06857b1cca39f1c88b0c37146cab02f23",
-        "cgb": "only"
-      },
-      "cover": "games/pocket-jumper/cover.png",
-      "sourceUrl": "https://github.com/nirmal91/chromatic-modretro-games/tree/HEAD/games/pocket-jumper",
-      "license": "MIT",
-      "verifiedOnChromatic": false
-    },
-    {
       "slug": "water-rings",
       "title": "Water Rings",
       "description": "A calm pocket water toy. Pump the two jets to float eight rings, tilt the tank to steer them, and let them sink onto the pegs. Land all eight to win.",
