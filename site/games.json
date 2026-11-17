@@ -2,6 +2,23 @@
   "version": 1,
   "games": [
     {
+      "slug": "moonlight-mail",
+      "title": "Moonlight Mail",
+      "description": "Carry three letters across a moonlit town. Move with the D-pad and press A beside the next mailbox to deliver. A music-box theme grows with every delivery.",
+      "creator": { "name": "Connor" },
+      "tags": ["adventure", "puzzle"],
+      "addedAt": "2026-11-16",
+      "rom": {
+        "path": "games/moonlight-mail/moonlight-mail.gbc",
+        "sizeBytes": 32768,
+        "sha256": "68818e0331b3f2cad9d7885d349c9775942598351f4cd86d67631c64cee00320",
+        "cgb": "only"
+      },
+      "cover": "games/moonlight-mail/cover.png",
+      "verifiedOnChromatic": false,
+      "concept": "A tiny nighttime delivery route where every completed delivery adds another voice to the soundtrack."
+    },
+    {
       "slug": "starforge",
       "title": "Starforge",
       "description": "Battle alien swarms across three missions. Collect cores from marked carriers to evolve your ship with rapid, spread, plasma, and shield upgrades. A fires, hold/release B charges a shot, and Select unleashes an EMP. Each mission has its own music and boss.",
