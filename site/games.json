@@ -2,6 +2,24 @@
   "version": 1,
   "games": [
     {
+      "slug": "opening-night",
+      "title": "Opening Night",
+      "description": "Ten minutes to curtain and the show is doomed. When the clock runs out, the night starts over. You lose what you carry but keep what you learn. Fix the rig, the voice and the leading man in one loop to let opening night finally end.",
+      "controls": "D-pad walks. A talks and examines. B backs out of menus. START opens your notebook, where you can also wait a minute.",
+      "creator": { "name": "Connor" },
+      "tags": ["puzzle", "adventure"],
+      "addedAt": "2026-11-17",
+      "rom": {
+        "path": "games/opening-night/opening-night.gbc",
+        "sizeBytes": 131072,
+        "sha256": "164a9c59163a657e50e2b1f68179e0361bf5b652d2cb01d77076d95d1f304172",
+        "cgb": "only"
+      },
+      "cover": "games/opening-night/cover.png",
+      "verifiedOnChromatic": false,
+      "concept": "A time-loop puzzle set backstage at a shabby playhouse. The cast and crew keep to a schedule against a wall clock that counts down from ten: the leading man bolts at 7, the kettle is only hot from 6 to 4, the fly-man leaves the loft at 4. Each failed curtain tells you what went wrong, and your notebook keeps what you learned between loops. A full loop is about two minutes; a first clear takes three or four loops."
+    },
+    {
       "slug": "redline-relay",
       "title": "Redline Relay",
       "description": "A donor heart, three mountain passes and a clock that never stops. Ride a courier bike through daybreak, dusk and a snowy night, slipstream tour buses and snowploughs for a burst of speed, and reach every relay point before time runs out. Your best run is saved.",
