@@ -2,6 +2,24 @@
   "version": 1,
   "games": [
     {
+      "slug": "night-post",
+      "title": "Night Post",
+      "description": "The last shift of the night. Three letters, three smudged addresses. Talk to the villagers, work out who each letter is really for, and deliver them all before dawn. Hand one to the wrong person and they'll read it anyway.",
+      "controls": "D-pad walks. A talks and picks a letter. B cancels. Start begins.",
+      "creator": { "name": "Connor" },
+      "tags": ["adventure", "puzzle"],
+      "addedAt": "2026-11-16",
+      "rom": {
+        "path": "games/night-post/night-post.gbc",
+        "sizeBytes": 131072,
+        "sha256": "1e51ce92f519655995339013643fe5105d9ae700c2b65627f11c42f393f5f717",
+        "cgb": "only"
+      },
+      "cover": "games/night-post/cover.png",
+      "verifiedOnChromatic": false,
+      "concept": "A cozy deduction game. Each letter's address is a one-line riddle about a villager, and three of the six residents are decoys whose own words rule them out. Fewer wrong deliveries earns a better stamp at sunrise."
+    },
+    {
       "slug": "moonlight-mail",
       "title": "Moonlight Mail",
       "description": "Carry three letters across a moonlit town. Move with the D-pad and press A beside the next mailbox to deliver. A music-box theme grows with every delivery.",
