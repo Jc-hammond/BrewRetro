@@ -362,6 +362,7 @@ Every SQL statement lives between `/* SQL:BEGIN */` and `/* SQL:END */` in `_wor
 | `brew-retro:shell` | localStorage | Shell colour id: `wave` (default), `inferno`, `leaf`, `bubblegum`, `volt`, `midnight`. Also the site's accent; changes spread by `storage` events. |
 | `brew-retro-upload-draft` | sessionStorage | The upload form's text fields, tags and "played on a Chromatic" tick, so a reload loses nothing. |
 | `brew-retro-admin:removed` | sessionStorage | The admin page only (`site/admin/library.js`): `{ <slug>: <ms> }` for games removed from this tab in the last 10 minutes, left out while the deployed `games.json` catches up. |
+| `brew-retro-admin:gone` | sessionStorage | The admin page only (`site/admin/gone.js`): `{ "<kind>:<id>": <ms> }` for submissions, reports, feedback and bans deleted from this tab in the last 2 minutes, left out of lists and counts while KV's listings catch up. |
 | IndexedDB `brew-retro-player`, store `saves` | IndexedDB | Battery saves keyed by ROM sha256, with `brew-retro-save:<sha256>` in localStorage as the fallback. |
 
 ## Pages and the player

@@ -5,9 +5,10 @@
 // says exactly how instead.
 import { copyText } from '../assets/js/clipboard.js';
 import { el } from '../assets/js/dom.js';
-import { request } from './api.js';
+import { ApiFailure, request } from './api.js';
 import { cartridge } from './cartridge.js';
 import { removeButton, removeGame } from './games.js';
+import { isGone, markGone, withoutGone } from './gone.js';
 import { setViewKeys } from './keys.js';
 import { loadLibrary } from './library.js';
 import { setCounts } from './nav.js';
@@ -65,6 +66,7 @@ export async function showReports() {
     return;
   }
   if (!live()) return;
+  reports = withoutGone('reports', reports); // the server may still list one dismissed a moment ago
   setCounts({ reports: reports.length });
   if (!reports.length) {
     showView(head('Reports', ''), lcdState('All clear', 'When a player reports a live game, it shows up here.'));
@@ -97,6 +99,7 @@ export async function showReport(id, session) {
   let rep;
   let library;
   try {
+    if (isGone('reports', id)) throw new ApiFailure(404, 'not_found', 'Dismissed already.');
     [rep, library] = await Promise.all([request(`reports/${encodeURIComponent(id)}`), loadLibrary()]);
   } catch (err) {
     if (!live()) return;
@@ -128,6 +131,7 @@ export async function showReport(id, session) {
     if (!ok) return;
     try {
       await whileBusy(dismiss, 'Dismissing…', actions, () => request(`reports/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+      markGone('reports', id);
       setStatus(`Dismissed the report about “${game.title}”.`, 'ok');
       location.replace('#reports');
     } catch (err) {

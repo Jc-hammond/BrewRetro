@@ -1,7 +1,7 @@
 // The header: which tab is current, and the waiting counts beside Queue, Reports and Feedback.
 // Any view that learns a count (home, the queue, the desk, reports, feedback) passes it on, so the badges stay
 // right without asking the server again.
-import { request } from './api.js';
+import { loadOverview } from './gone.js';
 
 const nav = document.getElementById('nav');
 
@@ -25,7 +25,7 @@ export function setCounts(counts) {
 
 /** Fills the badges when the page opens on a view other than Home (which asks for the same). */
 export function loadCounts() {
-  request('overview').then(setCounts, () => { /* the badges just stay hidden */ });
+  loadOverview().then(setCounts, () => { /* the badges just stay hidden */ });
 }
 
 export function showNav(on) {

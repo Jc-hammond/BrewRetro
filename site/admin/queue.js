@@ -5,6 +5,7 @@ import { el } from '../assets/js/dom.js';
 import { coverUrl, request } from './api.js';
 import { blankCartridge, cartridge } from './cartridge.js';
 import { flagCount } from './flags.js';
+import { withoutGone } from './gone.js';
 import { setCounts } from './nav.js';
 import { bar, failureState, lcdState, showView, startView, timeAgo } from './ui.js';
 
@@ -12,7 +13,8 @@ const SKELETON_CARDS = 4;
 
 /** The pending summaries, oldest first; also keeps the header's count right. */
 export async function loadQueue() {
-  const { submissions } = await request('submissions');
+  // Without the ones just published or rejected here, which the server may still list for a moment.
+  const submissions = withoutGone('submissions', (await request('submissions')).submissions);
   setCounts({ pending: submissions.length });
   return submissions;
 }

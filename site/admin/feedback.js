@@ -5,6 +5,7 @@
 // instead (reports.js).
 import { el } from '../assets/js/dom.js';
 import { request } from './api.js';
+import { markGone, withoutGone } from './gone.js';
 import { setCounts } from './nav.js';
 import { publicOrigin } from './slug.js';
 import { bar, confirmAction, failureState, lcdState, setStatus, sheetList, showView, startView, timeAgo, whileBusy } from './ui.js';
@@ -79,6 +80,7 @@ function feedbackCard(item, onDone) {
     if (!ok) return;
     try {
       await whileBusy(done, 'Deleting…', card, () => request(`feedback/${encodeURIComponent(item.id)}`, { method: 'DELETE' }));
+      markGone('feedback', item.id);
       setStatus('Done. The feedback is deleted.', 'ok');
       onDone(card);
     } catch (err) {
@@ -101,6 +103,7 @@ export async function showFeedback() {
     return;
   }
   if (!live()) return;
+  feedback = withoutGone('feedback', feedback); // the server may still list one deleted a moment ago
   setCounts({ feedback: feedback.length });
   if (!feedback.length) {
     showView(head(''), allClear());

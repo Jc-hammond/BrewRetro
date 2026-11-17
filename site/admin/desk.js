@@ -3,10 +3,11 @@
 // a sticky decision bar. After a decision the desk moves on to the next waiting game by itself.
 import { el } from '../assets/js/dom.js';
 import { colourSupport, formatSizeShort, tagLabel } from '../assets/js/format.js';
-import { coverUrl, request } from './api.js';
+import { ApiFailure, coverUrl, request } from './api.js';
 import { cartridge } from './cartridge.js';
 import { decisionBar, urlNameField } from './decide.js';
 import { FIELD_WORDS, fieldRowId, flagMark, flagWord } from './flags.js';
+import { isGone } from './gone.js';
 import { setViewKeys } from './keys.js';
 import { handheld } from './player.js';
 import { loadQueue } from './queue.js';
@@ -137,6 +138,8 @@ export async function showSubmission(id, session) {
   let rec;
   let list;
   try {
+    // One decided here a moment ago is gone, even while the server can still read it back.
+    if (isGone('submissions', id)) throw new ApiFailure(404, 'not_found', 'Not in the queue.');
     [rec, list] = await Promise.all([request(`submissions/${encodeURIComponent(id)}`), loadQueue()]);
   } catch (err) {
     if (!live()) return;

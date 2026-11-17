@@ -4,6 +4,7 @@
 // first stops the same ROM coming back (then a failed delete still keeps it out).
 import { el } from '../assets/js/dom.js';
 import { ApiFailure, request } from './api.js';
+import { markGone } from './gone.js';
 import { forgetLibrary, loadLibrary, markPublished } from './library.js';
 import { publicGameUrl, publicOrigin, slugify, slugProblem } from './slug.js';
 import { confirmAction, localDay, setStatus, whileBusy } from './ui.js';
@@ -120,6 +121,7 @@ export function decisionBar(rec, session, slugField, onDecided) {
     if (slugField.chosen()) body.slug = slugField.chosen();
     try {
       const done = await whileBusy(approveBtn, 'Publishing…', bar, () => request(`submissions/${id}/publish`, { method: 'POST', body }));
+      markGone('submissions', rec.id);
       markPublished(done.slug);
       forgetLibrary();
       const live = el('a', { href: publicGameUrl(done.slug), target: '_blank', rel: 'noopener' }, `“${title}”`);
@@ -138,6 +140,7 @@ export function decisionBar(rec, session, slugField, onDecided) {
     setStatus(`Rejecting “${title}”…`, 'busy');
     try {
       await whileBusy(rejectBtn, 'Rejecting…', bar, () => request(`submissions/${id}`, { method: 'DELETE' }));
+      markGone('submissions', rec.id);
       onDecided([`Rejected “${title}”.`]);
     } catch (err) {
       setStatus(`Couldn’t reject: ${err.message}`, 'bad');
@@ -161,6 +164,7 @@ export function decisionBar(rec, session, slugField, onDecided) {
         await request('bans', { method: 'POST', body });
         await request(`submissions/${id}`, { method: 'DELETE' });
       });
+      markGone('submissions', rec.id);
       onDecided([`Rejected and banned “${title}”.`]);
     } catch (err) {
       setStatus(`Couldn’t finish: ${err.message}`, 'bad');

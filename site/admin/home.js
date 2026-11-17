@@ -2,7 +2,7 @@
 // open reports, feedback to read and bans, today's request meter, and what is switched on, from one
 // GET api/admin/overview.
 import { el } from '../assets/js/dom.js';
-import { request } from './api.js';
+import { loadOverview } from './gone.js';
 import { setCounts } from './nav.js';
 import { agoWords, bar, failureState, plural, showView, startView } from './ui.js';
 
@@ -131,7 +131,7 @@ export async function showHome() {
   const live = startView(...skeleton());
   let o;
   try {
-    o = await request('overview');
+    o = await loadOverview();
   } catch (err) {
     if (live() && err.status !== 401) showView(el('h1', { class: 'visually-hidden' }, 'Home'), failureState(err, showHome));
     return;

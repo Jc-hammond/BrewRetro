@@ -2,6 +2,7 @@
 // or else the start of its hash), when, and Unban (the ROM may then be sent again).
 import { el } from '../assets/js/dom.js';
 import { request } from './api.js';
+import { markGone, withoutGone } from './gone.js';
 import { loadLibrary } from './library.js';
 import { bar, confirmAction, failureState, lcdState, setStatus, showView, startView, timeAgo, whileBusy } from './ui.js';
 
@@ -23,6 +24,7 @@ function banCard(ban, library) {
     if (!ok) return;
     try {
       await whileBusy(unban, 'Unbanning…', item, () => request(`bans/${encodeURIComponent(ban.sha256)}`, { method: 'DELETE' }));
+      markGone('bans', ban.sha256);
       setStatus(`Unbanned ${what}.`, 'ok');
       showBans();
     } catch (err) {
@@ -48,6 +50,7 @@ export async function showBans() {
     return;
   }
   if (!live()) return;
+  bans = withoutGone('bans', bans, 'sha256'); // the server may still list one lifted a moment ago
   if (!bans.length) {
     showView(head(''), lcdState('None', 'Reject & ban adds a ROM here, so it can’t be sent again.'));
     return;
