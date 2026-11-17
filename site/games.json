@@ -2,6 +2,24 @@
   "version": 1,
   "games": [
     {
+      "slug": "redline-relay",
+      "title": "Redline Relay",
+      "description": "A donor heart, three mountain passes and a clock that never stops. Ride a courier bike flat out through daybreak, dusk and a snowy night, split the lanes between tour buses and snowploughs, and reach every relay point before time runs out. Your best run is saved.",
+      "controls": "A is throttle, B brakes, Left and Right steer. Start begins and pauses.",
+      "creator": { "name": "Connor" },
+      "tags": ["racing", "arcade"],
+      "addedAt": "2026-11-17",
+      "rom": {
+        "path": "games/redline-relay/redline-relay.gbc",
+        "sizeBytes": 32768,
+        "sha256": "e6f49ff002c183436e58b87bcabf9272a0660d53d54d0870571d936e8994591e",
+        "cgb": "only"
+      },
+      "cover": "games/redline-relay/cover.png",
+      "verifiedOnChromatic": false,
+      "concept": "A pseudo-3D road racer written in C. The road curves and rolls over hills using per-scanline scrolling, and traffic scales as it approaches. Three stages of three legs each, with a countdown topped up at every relay point. Crashes and the verge cost speed; the centre line between the lanes is a narrow safe path. Later stages have denser traffic and curves that throw the bike wider."
+    },
+    {
       "slug": "night-post",
       "title": "Night Post",
       "description": "The last shift of the night. Three letters, three smudged addresses. Talk to the villagers, work out who each letter is really for, and deliver them all before dawn. Hand one to the wrong person and they'll read it anyway.",
