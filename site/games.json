@@ -4,7 +4,7 @@
     {
       "slug": "redline-relay",
       "title": "Redline Relay",
-      "description": "A donor heart, three mountain passes and a clock that never stops. Ride a courier bike flat out through daybreak, dusk and a snowy night, split the lanes between tour buses and snowploughs, and reach every relay point before time runs out. Your best run is saved.",
+      "description": "A donor heart, three mountain passes and a clock that never stops. Ride a courier bike through daybreak, dusk and a snowy night, slipstream tour buses and snowploughs for a burst of speed, and reach every relay point before time runs out. Your best run is saved.",
       "controls": "A is throttle, B brakes, Left and Right steer. Start begins and pauses.",
       "creator": { "name": "Connor" },
       "tags": ["racing", "arcade"],
@@ -12,12 +12,12 @@
       "rom": {
         "path": "games/redline-relay/redline-relay.gbc",
         "sizeBytes": 32768,
-        "sha256": "e6f49ff002c183436e58b87bcabf9272a0660d53d54d0870571d936e8994591e",
+        "sha256": "d5bf2830af222aacab1f7e3361417d83c0d05ff6974f1fb50601c5237feb5d59",
         "cgb": "only"
       },
       "cover": "games/redline-relay/cover.png",
       "verifiedOnChromatic": false,
-      "concept": "A pseudo-3D road racer written in C. The road curves and rolls over hills using per-scanline scrolling, and traffic scales as it approaches. Three stages of three legs each, with a countdown topped up at every relay point. Crashes and the verge cost speed; the centre line between the lanes is a narrow safe path. Later stages have denser traffic and curves that throw the bike wider."
+      "concept": "A pseudo-3D road racer written in C. The road curves and rolls over hills using per-scanline scrolling, and traffic scales as it approaches. Three stages of three legs each, with a countdown topped up at every relay point. Tucking in behind a vehicle earns a slipstream boost above normal top speed, so the best time rewards late, risky overtakes. Crashes and the verge cost speed. Later stages have denser traffic and curves that throw the bike wider."
     },
     {
       "slug": "night-post",
