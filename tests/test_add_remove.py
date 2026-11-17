@@ -47,7 +47,8 @@ class AddRemoveTests(TempDirTestCase):
     def test_happy_path(self):
         before = read_bytes(self.catalog)
         code, out, err = self.add("--creator-url", "https://example.com/ada", "--license", "MIT",
-                                  "--source-url", "https://example.com/src", "--concept", "Hop.", "--verified")
+                                  "--source-url", "https://example.com/src", "--concept", "Hop.", "--verified",
+                                  "--controls", "D-pad moves, A hops.")
         self.assertEqual(code, 0, err)
         d = os.path.join(self.site, "games", "star-hopper")
         self.assertEqual(read_bytes(os.path.join(d, "star-hopper.gbc")), self.rom)
@@ -56,8 +57,9 @@ class AddRemoveTests(TempDirTestCase):
         self.assertTrue(text.endswith("}\n"))
         data = json.loads(text)
         first = data["games"][0]
-        self.assertEqual(list(first), ["slug", "title", "description", "creator", "tags", "addedAt", "rom",
-                                       "cover", "sourceUrl", "license", "verifiedOnChromatic", "concept"])
+        self.assertEqual(list(first), ["slug", "title", "description", "controls", "creator", "tags", "addedAt",
+                                       "rom", "cover", "sourceUrl", "license", "verifiedOnChromatic", "concept"])
+        self.assertEqual(first["controls"], "D-pad moves, A hops.")
         self.assertEqual(first["slug"], "star-hopper")
         self.assertEqual(first["title"], "Star Hopper!")
         self.assertEqual(first["tags"], ["arcade", "platformer"])

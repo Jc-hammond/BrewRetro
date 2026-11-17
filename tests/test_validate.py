@@ -46,6 +46,28 @@ class CatalogValidationTests(TempDirTestCase):
         self.assertTrue(r["ok"], validate.format_report(r))
         self.assertEqual(r["catalog"]["warnings"], [])
 
+    def test_controls_is_one_line_of_up_to_160_characters(self):
+        self.a["controls"] = "D-pad moves, A jumps." + "x" * 139
+        write_catalog(self.site, [self.a, self.b])
+        r = self.report()
+        self.assertTrue(r["ok"], validate.format_report(r))
+        self.assertEqual(r["games"][0]["warnings"], [], "a known field")
+        self.assertErrorAfter(lambda e: e.update(controls="x" * 161), "controls must be 1-160 characters")
+        self.assertErrorAfter(lambda e: e.update(controls=""), "controls must be 1-160 characters")
+        self.assertErrorAfter(lambda e: e.update(controls="Two\nlines"), "controls must be one line")
+        self.assertErrorAfter(lambda e: e.update(controls=["A"]), "controls must be a string")
+
+    def test_updated_at_is_a_real_date_not_before_added_at(self):
+        self.a["updatedAt"] = self.a["addedAt"]
+        self.b["updatedAt"] = "2027-01-31"
+        write_catalog(self.site, [self.a, self.b])
+        r = self.report()
+        self.assertTrue(r["ok"], validate.format_report(r))
+        self.assertEqual(r["games"][1]["warnings"], [], "a known field")
+        self.assertErrorAfter(lambda e: e.update(updatedAt="2026-10-31"), "must not be earlier than addedAt")
+        self.assertErrorAfter(lambda e: e.update(updatedAt="2026-02-30"), "updatedAt must be a real date")
+        self.assertErrorAfter(lambda e: e.update(updatedAt=20261116), "updatedAt must be a real date")
+
     def test_cli_and_json_output(self):
         code, out, _ = run_cli(validate.main, ["--site-dir", self.site])
         self.assertEqual(code, 0)

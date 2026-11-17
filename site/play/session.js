@@ -8,7 +8,9 @@
  * and engine load in parallel. A press calls requestStart(), which unlocks
  * audio inside the gesture and starts once everything has arrived.
  */
-import { slug, localMode, SLUG_RE, SLUG_MAX_LENGTH, CATALOG_URL, SITE_ROOT, SAVE_DEBOUNCE_MS } from './config.js';
+import {
+  slug, localMode, SLUG_RE, SLUG_MAX_LENGTH, CATALOG_URL, SITE_ROOT, SAVE_DEBOUNCE_MS, ASSET_VERSION_LENGTH,
+} from './config.js';
 import { loadSave, storeSave } from './saves.js';
 import { loadEngine, loadedEngine } from './engine.js';
 import { setInputTarget, releaseAll, pollGamepadsOnFrame } from './input.js';
@@ -101,7 +103,7 @@ export async function openCatalogGame() {
   if (!game || !game.rom || !game.rom.path) return showError('unknown-game');
 
   showGameTitle(game.title);
-  if (game.cover) showCover(game.cover, game.title);
+  if (game.cover) showCover(versioned(game.cover), game.title);
   setState('ready');
   setPlayButton('Play', true);
   notify('ready');
@@ -112,10 +114,20 @@ export async function openCatalogGame() {
   }
 }
 
+/**
+ * A ROM or cover path with the build in its address (`?v=` and the start of the ROM's SHA-256):
+ * the files are cached for a day and an update replaces them under the same names, so a new
+ * build must be a new address, or a returning player would get the old ROM for a day.
+ */
+function versioned(path) {
+  const sha = game && game.rom && typeof game.rom.sha256 === 'string' ? game.rom.sha256 : '';
+  return /^[0-9a-f]{64}$/.test(sha) ? `${path}?v=${sha.slice(0, ASSET_VERSION_LENGTH)}` : path;
+}
+
 /** Catalog mode: the ROM and its battery save. Rejects only if the ROM fails. */
 function loadGame() {
   if (gamePromise) return gamePromise;
-  const romP = fetch(SITE_ROOT + game.rom.path).then((res) => {
+  const romP = fetch(SITE_ROOT + versioned(game.rom.path)).then((res) => {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return res.arrayBuffer();
   }).then((buf) => {

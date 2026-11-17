@@ -3,9 +3,9 @@
  *
  * Plain ES module, no imports, no build step. It must sit at the root of the deployed folder
  * (site/_worker.js -> /_worker.js in the zip). site/_routes.json sends only /api/*, the admin
- * pages and /_worker.js here; every other path is a static file Cloudflare serves without
- * running this code (site/_headers sets their caching). tools/localapi.py mirrors the API for
- * local development.
+ * pages, the game page and /_worker.js here; every other path is a static file Cloudflare
+ * serves without running this code (site/_headers sets their caching). tools/localapi.py
+ * mirrors the API for local development (tools/serve.py, with tools/pagemeta.py, the game page).
  *
  * Bindings and settings on the Pages project:
  *   SUBMISSIONS          KV namespace: the pending queue, ROM bans, reports and feedback. Missing -> 503
@@ -38,7 +38,9 @@
  *   GET    /api/admin/submissions/<id>         admin: the stored record
  *   GET    /api/admin/submissions/<id>/rom     admin: ROM bytes
  *   GET    /api/admin/submissions/<id>/cover   admin: cover PNG bytes
- *   POST   /api/admin/submissions/<id>/publish admin: { slug?, addedAt? } -> one commit on GITHUB_BRANCH
+ *   POST   /api/admin/submissions/<id>/publish admin: { slug?, addedAt? } -> one commit on GITHUB_BRANCH; for a
+ *                                              record that `updates` a live game, { updatedAt?, asNew? }: one
+ *                                              commit that replaces that game's ROM, cover and entry
  *   DELETE /api/admin/submissions/<id>         admin: { deleted: true }
  *   DELETE /api/admin/games/<slug>             admin: { ban?, reason? } -> one commit on GITHUB_BRANCH that takes
  *                                              the game out; { removed: true, slug, title, commit, banned }
@@ -57,6 +59,9 @@
  *   POST   /api/likes                          { slug, voter, liked } -> { liked, likes }
  *   anything else under /api/                  404 not_found; a wrong method is 405 method_not_allowed
  *   /admin/...                                 the admin page from env.ASSETS; the site's 404 off ADMIN_HOST
+ *   GET    /game.html?g=<slug>, /game?g=<slug>  game.html from env.ASSETS with that game's title, description,
+ *                                              link-preview tags and schema.org data in its <head>;
+ *                                              Cache-Control: public, max-age=300
  *   everything else                            env.ASSETS, untouched (should this worker be asked)
  *
  * With DB bound, about 1 in 20 invocations adds 20 to today's request estimate (the admin page's
@@ -77,6 +82,9 @@ const ROM_MAX_BYTES = 2097152;
 const COVER_MAX_BYTES = 200 * 1024; // "200 KB"
 const COVER_WIDTH = 160;
 const COVER_HEIGHT = 144;
+// The optional "How to play" line (`controls`). Also tools/rules.py CONTROLS_MAX and
+// site/assets/js/contract.js FIELD_LIMITS.
+const CONTROLS_MAX = 160;
 const RATE_LIMIT_PER_DAY = 10;
 const RATE_LIMIT_TTL_SECONDS = 2 * 24 * 60 * 60;
 const QUEUE_MAX = 100;
@@ -724,10 +732,23 @@ export function validateMeta(meta, words = WORD_FILTER) {
     const note = linkNote(value);
     if (note !== null) flags.push({ type: 'link', field, note });
   };
+  // A new version of a live game: its URL name. Only the shape is checked here; handleSubmit
+  // checks that the game is in the live catalog, and publishing checks it again.
+  const updates = meta.updates;
+  if (updates !== undefined && updates !== null && updates !== '') {
+    if (!isValidSlug(updates)) throw fieldError('updates', 'Pick the game this is a new version of from the list.');
+    out.updates = updates;
+  }
   out.title = cleanText(meta, 'title', 'Title', { required: true, max: 60, visible: true });
   flags.push(...screenText(out.title, 'title', reworded('title'), words, { commercial: true }));
   out.description = cleanText(meta, 'description', 'Description', { required: true, max: 280, multiline: true, visible: true });
   flags.push(...screenText(out.description, 'description', reworded('description'), words, { contact: true }));
+  // One plain line on the buttons, shown under the player: the description's rules, on one line.
+  const controls = cleanText(meta, 'controls', 'How to play', { required: false, max: CONTROLS_MAX, visible: true });
+  if (controls !== undefined) {
+    out.controls = controls;
+    flags.push(...screenText(controls, 'controls', reworded('how-to-play line'), words, { contact: true }));
+  }
   out.creatorName = cleanText(meta, 'creatorName', 'Creator name', { required: true, max: 40, visible: true });
   flags.push(...screenText(out.creatorName, 'creatorName', reworded('creator name'), words));
   const creatorUrl = cleanUrl(meta, 'creatorUrl', 'Creator link');
@@ -786,14 +807,13 @@ export function screenRomTitle(headerTitle, words = WORD_FILTER) {
 
 /** The stored submission record: fixed key order, optional fields omitted when empty. */
 export function buildRecord(id, receivedAt, meta, rom, cover, flags = []) {
-  const record = {
-    id,
-    receivedAt,
-    title: meta.title,
-    description: meta.description,
-    creator: meta.creatorUrl ? { name: meta.creatorName, url: meta.creatorUrl } : { name: meta.creatorName },
-    tags: meta.tags,
-  };
+  const record = { id, receivedAt };
+  if (meta.updates) record.updates = meta.updates;
+  record.title = meta.title;
+  record.description = meta.description;
+  if (meta.controls) record.controls = meta.controls;
+  record.creator = meta.creatorUrl ? { name: meta.creatorName, url: meta.creatorUrl } : { name: meta.creatorName };
+  record.tags = meta.tags;
   if (meta.sourceUrl) record.sourceUrl = meta.sourceUrl;
   if (meta.license) record.license = meta.license;
   if (meta.concept) record.concept = meta.concept;
@@ -808,8 +828,9 @@ export function buildRecord(id, receivedAt, meta, rom, cover, flags = []) {
 /** The Discord webhook payload for a new submission. Never includes the contact email. */
 export function discordMessage(record) {
   const kb = Math.round(record.rom.sizeBytes / 1024);
+  const update = record.updates ? `, an update of ${record.updates}` : '';
   return {
-    content: `New Brew Retro submission: ${record.title} by ${record.creator.name} (${kb} KB), id ${record.id}`,
+    content: `New Brew Retro submission: ${record.title} by ${record.creator.name} (${kb} KB${update}), id ${record.id}`,
     allowed_mentions: { parse: [] }, // a title like "@everyone" must not ping anyone
   };
 }
@@ -850,8 +871,10 @@ function composeEmail(subject, blocks) {
 
 export function submissionEmail(record, adminUrl) {
   const flags = record.flags || [];
-  return composeEmail(`New submission: ${record.title} by ${record.creator.name}`, [
-    'A new game is waiting for review on Brew Retro.',
+  return composeEmail(`New ${record.updates ? 'update' : 'submission'}: ${record.title} by ${record.creator.name}`, [
+    record.updates
+      ? `A new version of a live game (${record.updates}) is waiting for review on Brew Retro.`
+      : 'A new game is waiting for review on Brew Retro.',
     [`Title: ${record.title}`, `Creator: ${record.creator.name}`, `ROM: ${Math.round(record.rom.sizeBytes / 1024)} KB`,
       `Flags: ${flags.length ? flags.length : 'none'}`],
     ...(flags.length ? [flags.map((f) => `${f.type} in ${f.field}: ${f.note}`)] : []),
@@ -907,6 +930,20 @@ async function fetchCatalogGames(request, env) {
   if (!res.ok) throw new Error(`games.json fetch failed: ${res.status}`);
   const catalog = await res.json();
   return catalog && Array.isArray(catalog.games) ? catalog.games : [];
+}
+
+/**
+ * Whether the live catalog lists `slug` (an update must name a live game). Fails open, as the
+ * duplicate check does: publishing reads the catalog from the branch and refuses a game that is gone.
+ */
+async function catalogHasSlug(request, env, slug) {
+  if (!env.ASSETS || typeof env.ASSETS.fetch !== 'function') return true;
+  try {
+    return (await fetchCatalogGames(request, env)).some((g) => g && g.slug === slug);
+  } catch (err) {
+    console.error('games.json read failed', err);
+    return true;
+  }
 }
 
 async function catalogHasSha(request, env, sha) {
@@ -972,6 +1009,7 @@ async function listSubmissions(kv) {
     sizeBytes: m.sizeBytes ?? null,
     sha256: m.sha256 ?? null,
     flags: m.flags ?? 0,
+    updates: m.updates ?? null,
   }));
   return oldestFirst(items, 'receivedAt', 'id');
 }
@@ -1375,6 +1413,9 @@ async function handleSubmit(request, env, ctx, deps, { admin = false } = {}) {
     throw fieldError('meta', 'The submission details are missing or malformed.');
   }
   const meta = validateMeta(metaObj, deps.words);
+  if (meta.updates !== undefined && !(await catalogHasSlug(request, env, meta.updates))) {
+    throw fieldError('updates', 'That game is not in the library any more. Pick another, or send this as a new game.');
+  }
 
   // 5. ROM: the header, the header title's wording, the ban list. Then the cover.
   const romPart = form.get('rom');
@@ -1417,6 +1458,7 @@ async function handleSubmit(request, env, ctx, deps, { admin = false } = {}) {
   const summary = {
     title: record.title, creatorName: record.creator.name, receivedAt, sizeBytes: romCheck.sizeBytes, sha256: sha, flags: flags.length,
   };
+  if (record.updates) summary.updates = record.updates; // the queue marks updates
 
   await kv.put(`rom:${id}`, romBuf);
   await kv.put(`cover:${id}`, coverBuf);
@@ -1858,24 +1900,26 @@ export function slugify(title) {
 function recordMeta(record) {
   const creator = record.creator && typeof record.creator === 'object' ? record.creator : {};
   return {
-    title: record.title, description: record.description, creatorName: creator.name, creatorUrl: creator.url,
+    updates: record.updates, title: record.title, description: record.description, controls: record.controls,
+    creatorName: creator.name, creatorUrl: creator.url,
     tags: record.tags, sourceUrl: record.sourceUrl, license: record.license, concept: record.concept,
     verifiedOnChromatic: record.verifiedOnChromatic, contactEmail: record.contactEmail, confirmOriginal: true,
   };
 }
 
-/** The catalog entry, keys in tools/add_game.py `build_entry` order. The contact email stays out. */
-export function catalogEntry(meta, slug, addedAt, rom) {
-  const entry = {
-    slug,
-    title: meta.title,
-    description: meta.description,
-    creator: meta.creatorUrl ? { name: meta.creatorName, url: meta.creatorUrl } : { name: meta.creatorName },
-    tags: meta.tags,
-    addedAt,
-    rom: { path: `games/${slug}/${slug}.gbc`, sizeBytes: rom.sizeBytes, sha256: rom.sha256, cgb: rom.cgb },
-    cover: `games/${slug}/cover.png`,
-  };
+/**
+ * The catalog entry, keys in tools/add_game.py `build_entry` order. The contact email stays out.
+ * `updatedAt` only for an update, which keeps the slug and the addedAt it was first published with.
+ */
+export function catalogEntry(meta, slug, addedAt, rom, updatedAt) {
+  const entry = { slug, title: meta.title, description: meta.description };
+  if (meta.controls) entry.controls = meta.controls;
+  entry.creator = meta.creatorUrl ? { name: meta.creatorName, url: meta.creatorUrl } : { name: meta.creatorName };
+  entry.tags = meta.tags;
+  entry.addedAt = addedAt;
+  if (updatedAt) entry.updatedAt = updatedAt;
+  entry.rom = { path: `games/${slug}/${slug}.gbc`, sizeBytes: rom.sizeBytes, sha256: rom.sha256, cgb: rom.cgb };
+  entry.cover = `games/${slug}/cover.png`;
   if (meta.sourceUrl) entry.sourceUrl = meta.sourceUrl;
   if (meta.license) entry.license = meta.license;
   entry.verifiedOnChromatic = meta.verifiedOnChromatic === true;
@@ -2014,6 +2058,21 @@ export function removeEntry(text, index) {
   return out;
 }
 
+/**
+ * Catalog text with element `index` of "games" replaced by `entry` in the house format, at the
+ * same place and indent, every other byte as it was (catalog.py replace_entry). Used by updates.
+ */
+export function replaceEntry(text, index, entry) {
+  const { elements } = locateGamesArray(text);
+  if (!(index >= 0 && index < elements.length)) throw new CatalogShapeError(`no catalog entry at index ${index}`);
+  const [start, end] = elements[index];
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  const indent = text.slice(lineStart, start).trim() === '' ? start - lineStart : 4;
+  const out = text.slice(0, start) + formatEntry(entry, indent) + text.slice(end);
+  checkEdit(text, out, (games) => games.map((g, i) => (i === index ? entry : g)));
+  return out;
+}
+
 /** Proves an edit parses to exactly the old catalog with `change` applied to its games. */
 function checkEdit(text, out, change) {
   const before = JSON.parse(text);
@@ -2048,9 +2107,11 @@ function publishConfig(env) {
   return { token, repo: repo.trim(), branch };
 }
 
-// What a commit does, for the failure messages: publishing a game, or removing one.
-const PUBLISHING = Object.freeze({ done: 'published', button: 'Approve & publish' });
-const REMOVING = Object.freeze({ done: 'removed', button: 'Remove' });
+// What a commit does, for the failure messages: publishing a game, updating one, or removing one.
+// `instead` is the offline way, for a catalog or folder the worker cannot edit safely.
+const PUBLISHING = Object.freeze({ done: 'published', button: 'Approve & publish', instead: 'add this game with review.py instead' });
+const UPDATING = Object.freeze({ done: 'updated', button: 'Publish update', instead: 'update this game with review.py instead' });
+const REMOVING = Object.freeze({ done: 'removed', button: 'Remove', instead: 'remove the game with remove_game.py instead' });
 
 /** A GitHub failure in words that name what to check; never the token or GitHub's own text. */
 function githubError(status, step, config, action = PUBLISHING) {
@@ -2102,17 +2163,49 @@ function readOptionalJson(request, max, fields) {
   return hasBody ? readJsonObject(request, max, fields) : {};
 }
 
-/** The optional { slug, addedAt } body; an empty POST is the same as {}. */
-async function readPublishBody(request, nowMs) {
-  const body = await readOptionalJson(request, PUBLISH_BODY_MAX, ['slug', 'addedAt']);
+/** A real date from year 1 as YYYY-MM-DD, as tools/validate.py accepts. */
+function isRealDate(value) {
+  return typeof value === 'string' && DATE_PATTERN.test(value) && value >= '0001-01-01'
+    && utcDay(Date.parse(`${value}T00:00:00Z`) || 0) === value;
+}
+
+/**
+ * The optional { slug, addedAt, updatedAt, asNew } body; an empty POST is the same as {}. Only
+ * the shapes are checked here: which fields fit depends on the record (see publishSubmission).
+ */
+async function readPublishBody(request) {
+  const body = await readOptionalJson(request, PUBLISH_BODY_MAX, ['slug', 'addedAt', 'updatedAt', 'asNew']);
   if (body.slug !== undefined && !isValidSlug(body.slug)) throw badSlug();
-  const addedAt = body.addedAt === undefined ? utcDay(nowMs) : body.addedAt;
-  // A real date from year 1, as tools/validate.py accepts.
-  if (typeof addedAt !== 'string' || !DATE_PATTERN.test(addedAt) || addedAt < '0001-01-01'
-    || utcDay(Date.parse(`${addedAt}T00:00:00Z`) || 0) !== addedAt) {
-    throw badBody('addedAt must be a real date as YYYY-MM-DD.', 'addedAt');
+  for (const field of ['addedAt', 'updatedAt']) {
+    if (body[field] !== undefined && !isRealDate(body[field])) throw badBody(`${field} must be a real date as YYYY-MM-DD.`, field);
   }
-  return { slug: body.slug, addedAt };
+  if (body.asNew !== undefined && typeof body.asNew !== 'boolean') throw badBody('asNew must be true or false.', 'asNew');
+  return body;
+}
+
+/** The branch head, its tree and games.json at that commit (not env.ASSETS, which can be older). */
+async function readBranchCatalog(gh, config) {
+  const head = (await gh('reading the branch', 'GET', `/git/ref/heads/${config.branch}`)).object.sha;
+  const baseTree = (await gh('reading the latest commit', 'GET', `/git/commits/${head}`)).tree.sha;
+  const catalogText = await gh('reading games.json', 'GET', `/contents/${SITE_DIR_IN_REPO}/games.json?ref=${head}`, { raw: true });
+  let games;
+  try {
+    games = JSON.parse(catalogText).games;
+    if (!Array.isArray(games)) throw new CatalogShapeError('no "games" array');
+  } catch (_) {
+    throw publishFailed(`${SITE_DIR_IN_REPO}/games.json on ${config.branch} is not a valid catalog; fix it in the repository first.`);
+  }
+  return { head, baseTree, catalogText, games };
+}
+
+/** A catalog edit, or 502 publish_failed when the text cannot be edited safely. */
+function editCatalog(config, action, edit) {
+  try {
+    return edit();
+  } catch (err) {
+    if (!(err instanceof CatalogShapeError) && !(err instanceof SyntaxError)) throw err;
+    throw publishFailed(`${SITE_DIR_IN_REPO}/games.json on ${config.branch} could not be edited safely (${err.message}); ${action.instead}.`);
+  }
 }
 
 // review.py re-applies the upload rules without the word lists; so does publishing.
@@ -2148,70 +2241,122 @@ async function loadPublishable(kv, id) {
   return { record, meta, rom: { sizeBytes: romBytes.length, sha256: sha, cgb: romCheck.cgb }, romBytes, coverBytes };
 }
 
+/**
+ * Publishing: a new game (insertFirstEntry), or, when the record `updates` a live game and the
+ * body does not say `asNew`, an update of that game (replaceEntry). The record decides, so the
+ * admin page and review.py cannot publish an update as a new game by accident; `asNew: true` is
+ * the way out when the game it updates was removed since. A new game takes `slug` and `addedAt`;
+ * an update keeps the game's slug and addedAt and takes `updatedAt` (default: today in UTC).
+ */
 async function publishSubmission(request, env, deps, kv, id) {
   const config = publishConfig(env);
   if (!config) throw publishDisabled();
-  const { slug: chosen, addedAt } = await readPublishBody(request, deps.now());
+  const body = await readPublishBody(request);
   const sub = await loadPublishable(kv, id);
-  const slug = chosen !== undefined ? chosen : slugify(sub.meta.title);
+  const today = utcDay(deps.now());
+  if (sub.meta.updates !== undefined && body.asNew !== true) {
+    if (body.slug !== undefined) throw badBody('An update keeps the address of the game it updates; leave the URL name out.', 'slug');
+    if (body.addedAt !== undefined) throw badBody('An update keeps the date the game was first added; send updatedAt instead.', 'addedAt');
+    return publishUpdate(deps, config, kv, id, sub, body.updatedAt === undefined ? today : body.updatedAt);
+  }
+  if (body.updatedAt !== undefined) throw badBody('updatedAt is only for an update of a live game.', 'updatedAt');
+  const addedAt = body.addedAt === undefined ? today : body.addedAt;
+  const slug = body.slug !== undefined ? body.slug : slugify(sub.meta.title);
   if (!slug) throw badBody("Couldn't make a URL name from this title; enter one.", 'slug');
 
-  const head = (await github(deps, config, 'reading the branch', 'GET', `/git/ref/heads/${config.branch}`)).object.sha;
-  const baseTree = (await github(deps, config, 'reading the latest commit', 'GET', `/git/commits/${head}`)).tree.sha;
-  // From the commit, not env.ASSETS: the deployed copy can be older than the branch.
-  const catalogText = await github(deps, config, 'reading games.json', 'GET', `/contents/${SITE_DIR_IN_REPO}/games.json?ref=${head}`, { raw: true });
-  let games;
-  try {
-    games = JSON.parse(catalogText).games;
-    if (!Array.isArray(games)) throw new CatalogShapeError('no "games" array');
-  } catch (_) {
-    throw publishFailed(`${SITE_DIR_IN_REPO}/games.json on ${config.branch} is not a valid catalog; fix it in the repository first.`);
-  }
+  const gh = (step, method, path, opts = {}) => github(deps, config, step, method, path, opts);
+  const { head, baseTree, catalogText, games } = await readBranchCatalog(gh, config);
 
   // A retry after a publish whose commit landed but whose clean-up did not: finish the clean-up.
   const live = games.find((g) => g && g.rom && g.rom.sha256 === sub.rom.sha256);
   if (live) {
     await deleteSubmission(kv, id);
-    return json(200, { published: true, slug: live.slug, commit: head, alreadyPublished: true });
+    return json(200, { published: true, slug: live.slug, commit: head, alreadyPublished: true, updated: false });
   }
   const folder = `${SITE_DIR_IN_REPO}/games/${slug}`;
   if (games.some((g) => g && g.slug === slug)
-    || (await github(deps, config, 'checking the game folder', 'GET', `/contents/${folder}?ref=${head}`, { missing: true })) !== null) {
+    || (await gh('checking the game folder', 'GET', `/contents/${folder}?ref=${head}`, { missing: true })) !== null) {
     throw new ApiError(409, 'slug_taken', `The URL name "${slug}" is already used in the catalog; choose another.`, 'slug');
   }
 
   const entry = catalogEntry(sub.meta, slug, addedAt, sub.rom);
-  let catalog;
-  try {
-    catalog = insertFirstEntry(catalogText, entry);
-  } catch (err) {
-    if (!(err instanceof CatalogShapeError) && !(err instanceof SyntaxError)) throw err;
-    throw publishFailed(`${SITE_DIR_IN_REPO}/games.json on ${config.branch} could not be edited safely (${err.message}); add this game with review.py instead.`);
-  }
-  const blob = (bytes) => github(deps, config, 'uploading the files', 'POST', '/git/blobs', { body: { content: bytesToBase64(bytes), encoding: 'base64' } });
+  const catalog = editCatalog(config, PUBLISHING, () => insertFirstEntry(catalogText, entry));
+  const commit = await commitGame(gh, config, {
+    head, baseTree, folder, slug, sub, catalog,
+    message: `Add ${entry.title} by ${entry.creator.name}\n\nPublished from the Brew Retro admin page (submission ${id}).`,
+  });
+
+  // Only now, as review.py approve: the game is in the repository, so the submission goes.
+  await deleteSubmission(kv, id);
+  return json(200, { published: true, slug, commit, alreadyPublished: false, updated: false });
+}
+
+/**
+ * The one commit of a publish: the ROM and cover in the game's folder, the new games.json, and
+ * `remove` (files to delete, for an update whose old files had other names). Moves the branch
+ * without force: if it moved meanwhile, 409 publish_conflict and nothing changed.
+ */
+async function commitGame(gh, config, { head, baseTree, folder, slug, sub, catalog, message, remove = [], action = PUBLISHING }) {
+  const blob = (bytes) => gh('uploading the files', 'POST', '/git/blobs', { body: { content: bytesToBase64(bytes), encoding: 'base64' }, action });
   const [romBlob, coverBlob] = await Promise.all([blob(sub.romBytes), blob(sub.coverBytes)]);
-  const tree = await github(deps, config, 'writing the files', 'POST', '/git/trees', {
+  const tree = await gh('writing the files', 'POST', '/git/trees', {
     body: {
       base_tree: baseTree,
       tree: [
         treeFile(`${folder}/${slug}.gbc`, { sha: romBlob.sha }),
         treeFile(`${folder}/cover.png`, { sha: coverBlob.sha }),
         treeFile(`${SITE_DIR_IN_REPO}/games.json`, { content: catalog }),
+        ...remove.map((path) => treeFile(path, { sha: null })),
       ],
     },
+    action,
   });
-  const commit = await github(deps, config, 'making the commit', 'POST', '/git/commits', {
-    body: {
-      message: `Add ${entry.title} by ${entry.creator.name}\n\nPublished from the Brew Retro admin page (submission ${id}).`,
-      tree: tree.sha,
-      parents: [head],
-    },
-  });
-  await github(deps, config, 'moving the branch', 'PATCH', `/git/refs/heads/${config.branch}`, { body: { sha: commit.sha, force: false }, conflict: true });
+  const commit = await gh('making the commit', 'POST', '/git/commits', { body: { message, tree: tree.sha, parents: [head] }, action });
+  await gh('moving the branch', 'PATCH', `/git/refs/heads/${config.branch}`, { body: { sha: commit.sha, force: false }, conflict: true, action });
+  return commit.sha;
+}
 
-  // Only now, as review.py approve: the game is in the repository, so the submission goes.
+/**
+ * An update of a live game, as tools/add_game.py plan_update writes it: the new ROM and cover over
+ * the old ones in site/games/<slug>/, and the entry replaced in place with the submission's fields,
+ * keeping its slug and addedAt and setting updatedAt. Old files under other names in that folder
+ * (a ROM or cover path the entry pointed at) go in the same commit. Plays and likes are keyed by
+ * the slug, so they stay. Retry-safe: a catalog that already lists this ROM means the update
+ * landed, and only the clean-up is finished.
+ */
+async function publishUpdate(deps, config, kv, id, sub, updatedAt) {
+  const slug = sub.meta.updates;
+  const gh = (step, method, path, opts = {}) => github(deps, config, step, method, path, { ...opts, action: UPDATING });
+  const { head, baseTree, catalogText, games } = await readBranchCatalog(gh, config);
+
+  const live = games.find((g) => g && g.rom && g.rom.sha256 === sub.rom.sha256);
+  if (live) {
+    await deleteSubmission(kv, id);
+    return json(200, { published: true, slug: live.slug, commit: head, alreadyPublished: true, updated: true });
+  }
+  const index = games.findIndex((g) => g && g.slug === slug);
+  if (index === -1) {
+    throw new ApiError(404, 'unknown_game', `"${slug}" is not in the library any more, so there is nothing to update. Publish it as a new game instead.`, 'updates');
+  }
+  const old = games[index];
+  if (!isRealDate(old.addedAt)) throw publishFailed(`The catalog entry for "${slug}" has no valid addedAt; ${UPDATING.instead}.`);
+  if (updatedAt < old.addedAt) throw badBody(`updatedAt can't be before the game was first added (${old.addedAt}).`, 'updatedAt');
+
+  const entry = catalogEntry(sub.meta, slug, old.addedAt, sub.rom, updatedAt);
+  const catalog = editCatalog(config, UPDATING, () => replaceEntry(catalogText, index, entry));
+  const folder = `${SITE_DIR_IN_REPO}/games/${slug}`;
+  const present = new Set(await listRepoFiles(deps, config, folder, head, UPDATING));
+  const kept = new Set([`${folder}/${slug}.gbc`, `${folder}/cover.png`]);
+  const remove = [old.rom && old.rom.path, old.cover]
+    .filter((p) => typeof p === 'string')
+    .map((p) => `${SITE_DIR_IN_REPO}/${p}`)
+    .filter((p, i, all) => p.startsWith(`${folder}/`) && !kept.has(p) && present.has(p) && all.indexOf(p) === i);
+  const commit = await commitGame(gh, config, {
+    head, baseTree, folder, slug, sub, catalog, remove, action: UPDATING,
+    message: `Update ${entry.title} by ${entry.creator.name}\n\nPublished from the Brew Retro admin page (submission ${id}, a new version of ${slug}).`,
+  });
   await deleteSubmission(kv, id);
-  return json(200, { published: true, slug, commit: commit.sha, alreadyPublished: false });
+  return json(200, { published: true, slug, commit, alreadyPublished: false, updated: true });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2232,16 +2377,16 @@ async function readRemoveBody(request) {
 }
 
 /** Every file under `folder` at commit `ref`, as repository paths (subfolders too); [] when there is no folder. */
-async function listRepoFiles(deps, config, folder, ref) {
+async function listRepoFiles(deps, config, folder, ref, action = REMOVING) {
   const path = folder.split('/').map(encodeURIComponent).join('/');
-  const listing = await github(deps, config, 'listing the game\'s files', 'GET', `/contents/${path}?ref=${ref}`, { missing: true, action: REMOVING });
+  const listing = await github(deps, config, 'listing the game\'s files', 'GET', `/contents/${path}?ref=${ref}`, { missing: true, action });
   if (listing === null) return [];
-  if (!Array.isArray(listing)) throw publishFailed(`${folder} on ${config.branch} is not a folder; remove the game with remove_game.py instead.`);
+  if (!Array.isArray(listing)) throw publishFailed(`${folder} on ${config.branch} is not a folder; ${action.instead}.`);
   const files = [];
   for (const item of listing) {
     const itemPath = item && typeof item.path === 'string' ? item.path : '';
-    if (!itemPath.startsWith(`${folder}/`)) throw publishFailed(`GitHub listed an unexpected file in ${folder}; nothing was removed.`);
-    if (item.type === 'dir') files.push(...await listRepoFiles(deps, config, itemPath, ref));
+    if (!itemPath.startsWith(`${folder}/`)) throw publishFailed(`GitHub listed an unexpected file in ${folder}; nothing was ${action.done}.`);
+    if (item.type === 'dir') files.push(...await listRepoFiles(deps, config, itemPath, ref, action));
     else files.push(itemPath);
   }
   return files;
@@ -2258,17 +2403,7 @@ async function handleAdminGames(request, env, deps, rest) {
   const { ban, reason } = await readRemoveBody(request);
 
   const gh = (step, method, path, opts = {}) => github(deps, config, step, method, path, { ...opts, action: REMOVING });
-  const head = (await gh('reading the branch', 'GET', `/git/ref/heads/${config.branch}`)).object.sha;
-  const baseTree = (await gh('reading the latest commit', 'GET', `/git/commits/${head}`)).tree.sha;
-  // From the commit, not env.ASSETS: the deployed copy can be older than the branch.
-  const catalogText = await gh('reading games.json', 'GET', `/contents/${SITE_DIR_IN_REPO}/games.json?ref=${head}`, { raw: true });
-  let games;
-  try {
-    games = JSON.parse(catalogText).games;
-    if (!Array.isArray(games)) throw new CatalogShapeError('no "games" array');
-  } catch (_) {
-    throw publishFailed(`${SITE_DIR_IN_REPO}/games.json on ${config.branch} is not a valid catalog; fix it in the repository first.`);
-  }
+  const { head, baseTree, catalogText, games } = await readBranchCatalog(gh, config);
   const index = games.findIndex((g) => g && g.slug === slug);
   if (index === -1) throw unknownGame(); // also a retry after a removal that landed
   const entry = games[index];
@@ -2411,6 +2546,174 @@ async function handleStats(request, env, ctx, deps) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Game page previews. game.html is built in the browser, but link previews and search engines
+// read the HTML without running its scripts, so the page is sent with the game's own title,
+// description, canonical address, link-preview tags and schema.org data in its <head>:
+// everything between the page-meta comments in site/game.html is replaced. The card image,
+// cards/<slug>.png, is drawn at build time by tools/package.py, so nothing is drawn here.
+// tools/pagemeta.py is the local copy (tools/serve.py); tests/page-meta-cases.json holds heads
+// both must produce byte for byte.
+//
+// Cost: every view of a game page runs this worker once (site/_routes.json sends /game.html and
+// /game here), which counts against the daily request limit. The page and games.json are read
+// through ASSETS (subrequests, not invocations) at most once a minute per isolate.
+// ---------------------------------------------------------------------------------------------
+
+// The public site's address for absolute links. Must match PUBLIC_ORIGIN in tools/rules.py.
+export const PUBLIC_ORIGIN = 'https://playbrewretro.com';
+export const PAGE_META_BEGIN = '<!-- page-meta -->';
+export const PAGE_META_END = '<!-- /page-meta -->';
+const GAME_PAGE_PATHS = new Set(['/game.html', '/game']);
+// Pages serves game.html at /game and redirects /game.html there, so the page is read from /game
+// (and from /game.html should that ever answer instead); answering /game.html directly saves the
+// visitor that redirect, and this worker a second run.
+const GAME_PAGE_ASSETS = Object.freeze(['/game', '/game.html']);
+const GAME_PAGE_MAX_AGE = 300;
+const PAGE_CACHE_MS = 60 * 1000;
+const CARD_WIDTH = 1200;
+const CARD_HEIGHT = 630;
+const ASSET_VERSION_LENGTH = 12;
+// Characters that could close the <script> element or confuse an HTML parser, as JSON escapes.
+const SCRIPT_ESCAPES = { '<': '\\u003c', '>': '\\u003e', '&': '\\u0026', '\u2028': '\\u2028', '\u2029': '\\u2029' };
+
+// Per-isolate copies of game.html and the games list, keyed on the ASSETS binding like the slug set.
+const pageState = { assets: null, at: 0, page: null, games: null };
+
+/** Forgets the cached page and games list; the browser tests call it between cases. */
+export function resetPageState() {
+  pageState.assets = null;
+  pageState.at = 0;
+  pageState.page = null;
+  pageState.games = null;
+}
+
+/** As tagLabel in site/assets/js/format.js. */
+const tagLabel = (tag) => (tag === 'rpg' ? 'RPG' : tag.charAt(0).toUpperCase() + tag.slice(1));
+
+const gamePageUrl = (slug) => `${PUBLIC_ORIGIN}/game.html?g=${encodeURIComponent(slug)}`;
+
+/** An entry with what a head needs; anything else is treated as an unknown game. */
+function isListable(game) {
+  return Boolean(game) && typeof game === 'object' && isValidSlug(game.slug)
+    && typeof game.title === 'string' && game.title !== ''
+    && (game.description === undefined || typeof game.description === 'string')
+    && Boolean(game.creator) && typeof game.creator === 'object' && typeof game.creator.name === 'string';
+}
+
+export function findListedGame(games, slug) {
+  if (!Array.isArray(games)) return null;
+  const game = games.find((g) => g && typeof g === 'object' && g.slug === slug);
+  return game && isListable(game) ? game : null;
+}
+
+/**
+ * `?v=<first 12 hex of the ROM's SHA-256>`, or '' without one. ROMs, covers and cards are cached
+ * for a day (site/_headers) under addresses an update keeps, so every place that links one adds
+ * this: a new build is a new address. Also site/assets/js/catalog.js, site/play/session.js,
+ * site/admin/library.js and tools/pagemeta.py.
+ */
+function assetVersion(game) {
+  const sha = game.rom && typeof game.rom.sha256 === 'string' ? game.rom.sha256 : '';
+  return SHA256_PATTERN.test(sha) ? `?v=${sha.slice(0, ASSET_VERSION_LENGTH)}` : '';
+}
+
+/** JSON for inside a <script> element, with the characters that could close it escaped. */
+function scriptJson(value) {
+  return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (c) => SCRIPT_ESCAPES[c]);
+}
+
+/** The lines that go between the page-meta comments for one game. */
+export function gameHead(game) {
+  const { title, creator } = game;
+  const name = `${title} by ${creator.name}`;
+  // Exactly what game.js sets once it runs, so the two never disagree.
+  const description = game.description || `${title}, a homebrew Game Boy Color game on Brew Retro.`;
+  const url = gamePageUrl(game.slug);
+  // The card is redrawn when an update brings a new cover, under the same name; the ROM's hash in
+  // the address makes previews fetch the new one (as the site does for ROMs and covers).
+  const image = `${PUBLIC_ORIGIN}/cards/${encodeURIComponent(game.slug)}.png${assetVersion(game)}`;
+  const author = { '@type': 'Person', name: creator.name };
+  if (typeof creator.url === 'string' && /^https?:\/\//.test(creator.url)) author.url = creator.url;
+  const data = {
+    '@context': 'https://schema.org', '@type': 'VideoGame', name: title,
+    description, url, image, author, gamePlatform: 'Game Boy Color',
+  };
+  const tags = (Array.isArray(game.tags) ? game.tags : []).filter((t) => typeof t === 'string' && t).map(tagLabel);
+  if (tags.length) data.genre = tags;
+  if (typeof game.addedAt === 'string' && DATE_PATTERN.test(game.addedAt)) data.datePublished = game.addedAt;
+  if (typeof game.updatedAt === 'string' && DATE_PATTERN.test(game.updatedAt)) data.dateModified = game.updatedAt;
+  const meta = (attr, key, value) => `  <meta ${attr}="${key}" content="${escapeHtml(value)}">`;
+  return [
+    `  <title>${escapeHtml(name)} — Brew Retro</title>`,
+    meta('name', 'description', description),
+    `  <link rel="canonical" href="${escapeHtml(url)}">`,
+    meta('property', 'og:site_name', 'Brew Retro'),
+    meta('property', 'og:type', 'website'),
+    meta('property', 'og:title', name),
+    meta('property', 'og:description', description),
+    meta('property', 'og:url', url),
+    meta('property', 'og:image', image),
+    meta('property', 'og:image:width', CARD_WIDTH),
+    meta('property', 'og:image:height', CARD_HEIGHT),
+    meta('property', 'og:image:alt', `The cover of ${title}, on a cartridge`),
+    meta('name', 'twitter:card', 'summary_large_image'),
+    `  <script type="application/ld+json">${scriptJson(data)}</script>`,
+  ].join('\n');
+}
+
+/** The page with its page-meta block replaced by `head`, or null when it has no such block. */
+export function injectHead(page, head) {
+  const start = page.indexOf(PAGE_META_BEGIN);
+  const end = start >= 0 ? page.indexOf(PAGE_META_END, start + PAGE_META_BEGIN.length) : -1;
+  if (end < 0) return null;
+  // Slices, not String#replace: a replacement string would give `$&` and friends a meaning.
+  return `${page.slice(0, start)}${PAGE_META_BEGIN}\n${head}\n  ${page.slice(end)}`;
+}
+
+/** game.html as ASSETS serves it ({ text, headers }), or null when it cannot be read. */
+async function readGamePage(request, env) {
+  for (const path of GAME_PAGE_ASSETS) {
+    const res = await env.ASSETS.fetch(new Request(new URL(path, request.url)));
+    if (res.status === 200) return { text: await res.text(), headers: new Headers(res.headers) };
+  }
+  return null;
+}
+
+/** The page and the games list, each read at most once a minute per isolate. */
+async function gamePageParts(request, env, nowMs) {
+  const fresh = pageState.assets === env.ASSETS && nowMs - pageState.at < PAGE_CACHE_MS && nowMs >= pageState.at;
+  if (fresh && pageState.page && pageState.games) return pageState;
+  const page = await readGamePage(request, env);
+  if (!page) return { page: null, games: null };
+  let games = null;
+  try {
+    games = await fetchCatalogGames(request, env);
+  } catch (err) {
+    // The page still works without its preview: it is served with the site-wide tags.
+    console.error('games.json read failed', err);
+    return { page, games: null };
+  }
+  Object.assign(pageState, { assets: env.ASSETS, at: nowMs, page, games });
+  return pageState;
+}
+
+async function serveGamePage(request, env, deps, url) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return env.ASSETS.fetch(request);
+  const { page, games } = await gamePageParts(request, env, deps.now());
+  // Without the page itself, ASSETS answers as it would without this worker.
+  if (!page) return env.ASSETS.fetch(request);
+  const game = findListedGame(games, url.searchParams.get('g') || '');
+  const html = game ? injectHead(page.text, gameHead(game)) : null;
+  const headers = new Headers(page.headers);
+  for (const name of ['Content-Length', 'Content-Encoding', 'ETag', 'Last-Modified']) headers.delete(name);
+  headers.set('Cache-Control', `public, max-age=${GAME_PAGE_MAX_AGE}`);
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'text/html; charset=utf-8');
+  // No game (or none of its tags) means nothing worth indexing; the admin host is never indexed.
+  if (!html || (adminHost(env) !== null && url.hostname === adminHost(env))) headers.set('X-Robots-Tag', 'noindex');
+  return new Response(request.method === 'HEAD' ? null : (html || page.text), { status: 200, headers });
+}
+
+// ---------------------------------------------------------------------------------------------
 // The admin page: static files, served only on ADMIN_HOST when it is set
 // ---------------------------------------------------------------------------------------------
 
@@ -2519,6 +2822,15 @@ export async function handle(request, env, ctx, deps = {}) {
     });
   }
   if (isAdminPagePath(path)) return serveAdminPage(request, env, url);
+  if (GAME_PAGE_PATHS.has(path)) {
+    try {
+      return await serveGamePage(request, env, d, url);
+    } catch (err) {
+      // A preview is never worth a broken page: fall back to the static file.
+      console.error('game page preview failed', err && err.stack ? err.stack : err);
+      return env.ASSETS.fetch(request);
+    }
+  }
   // _routes.json keeps other static paths away from this worker; should one arrive, pass it on.
   if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
 

@@ -4,8 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <!-- Link previews and search engines run no script, so the worker (and tools/serve.py) replace
+       the block below with the game's own title, description, card and search data; this text is
+       what a page without a known game keeps. -->
+  <!-- page-meta -->
   <title>Game — Brew Retro</title>
   <meta name="description" content="A homebrew Game Boy Color game on Brew Retro.">
+  <meta property="og:site_name" content="Brew Retro">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Brew Retro">
+  <meta property="og:description" content="Original Game Boy Color homebrew games for the ModRetro Chromatic. Play in your browser, download the ROM, or install it with Codex.">
+  <meta property="og:url" content="https://playbrewretro.com/">
+  <meta property="og:image" content="https://playbrewretro.com/assets/img/card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The Brew Retro wordmark over a row of cartridges">
+  <meta name="twitter:card" content="summary_large_image">
+  <!-- /page-meta -->
   <script>try{var s=localStorage.getItem("brew-retro:shell");if(/^(inferno|leaf|bubblegum|volt|midnight)$/.test(s))document.documentElement.dataset.shell=s}catch(e){}</script>
   <link rel="stylesheet" href="assets/css/site.css">
   <noscript><style>#game { display: none; }</style></noscript>

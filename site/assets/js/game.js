@@ -62,6 +62,9 @@ window.addEventListener('message', (e) => {
 /* ------------------------------------------------------------------ */
 /* Page states                                                         */
 
+// For a known game the worker has already written this title and description into the HTML
+// (gameHead in _worker.js, with the canonical link, link-preview tags and schema.org data, which
+// this page leaves alone); render() sets the very same text, so the two never disagree.
 function setMeta(title, description) {
   document.title = title;
   document.querySelector('meta[name="description"]').content = description;
@@ -173,7 +176,7 @@ function actions(game, { pageUrl, romUrl, playerUrl }, { status, reveal, say, of
   const urls = { romUrl, pageUrl };
   const download = el('a', {
     class: 'btn btn-primary btn-big',
-    href: game.rom.path,
+    href: game.rom.url,
     download: `${game.slug}.gbc`,
     type: 'application/octet-stream',
   }, icon(IC.download), 'Download .gbc');
@@ -245,6 +248,7 @@ function details(game, say) {
   const fact = (k, ...v) => facts.append(el('dt', {}, k), el('dd', {}, ...v));
   fact('Creator', creatorLink(game));
   fact('Added', el('time', { datetime: game.addedAt || null }, formatDate(game.addedAt)));
+  if (game.updatedAt) fact('Updated', el('time', { datetime: game.updatedAt }, formatDate(game.updatedAt)));
   fact('ROM size', formatSize(game.rom.sizeBytes));
   fact('Colour', colourSupport(game.rom.cgb));
   fact('License', game.license || 'Not stated');
@@ -293,9 +297,22 @@ function controls(game, say) {
     el('p', { class: 'report-line' }, reportButton(game, say)));
 }
 
+/**
+ * The creator's own line on the buttons ("D-pad moves, A jumps"), under the handheld, where it is
+ * needed while playing; the keyboard table is further down. Nothing when the game has none.
+ */
+function howToPlay(game) {
+  const old = document.getElementById('how-to-play');
+  if (old) old.remove();
+  if (!game.controls) return;
+  const line = el('p', { class: 'how-to-play', id: 'how-to-play' },
+    el('span', { class: 'label how-to-play-h' }, 'How to play'), ' ', el('span', {}, game.controls));
+  document.getElementById('device').after(line);
+}
+
 function render(game) {
   const pageUrl = absUrl(gamePageHref(game.slug));
-  const romUrl = absUrl(game.rom.path);
+  const romUrl = absUrl(game.rom.url);
   const playerUrl = absUrl(playerHref(game.slug));
 
   setMeta(
@@ -303,6 +320,7 @@ function render(game) {
     game.description || `${game.title}, a homebrew Game Boy Color game on Brew Retro.`,
   );
   if (iframe) iframe.title = `${game.title} — playable in your browser`;
+  howToPlay(game);
 
   const feedback = copyFeedback();
   const side = el('div', { class: 'side-col' },

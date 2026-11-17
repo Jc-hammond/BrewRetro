@@ -6,6 +6,17 @@
   <meta name="color-scheme" content="light dark">
   <title>Upload a game — Brew Retro</title>
   <meta name="description" content="Share your original Game Boy Color homebrew game on Brew Retro. Every submission is reviewed by a person before it appears.">
+  <link rel="canonical" href="https://playbrewretro.com/upload">
+  <meta property="og:site_name" content="Brew Retro">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Upload a game to Brew Retro">
+  <meta property="og:description" content="Share your original Game Boy Color homebrew game on Brew Retro. Every submission is reviewed by a person before it appears.">
+  <meta property="og:url" content="https://playbrewretro.com/upload">
+  <meta property="og:image" content="https://playbrewretro.com/assets/img/card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The Brew Retro wordmark over a row of cartridges">
+  <meta name="twitter:card" content="summary_large_image">
   <script>try{var s=localStorage.getItem("brew-retro:shell");if(/^(inferno|leaf|bubblegum|volt|midnight)$/.test(s))document.documentElement.dataset.shell=s}catch(e){}</script>
   <link rel="stylesheet" href="assets/css/site.css">
   <link rel="icon" href="assets/img/icon.svg" type="image/svg+xml">
@@ -14,6 +25,7 @@
   <meta name="apple-mobile-web-app-title" content="Brew Retro">
   <meta name="theme-color" content="#ebe9e3" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121215" media="(prefers-color-scheme: dark)">
+  <link rel="modulepreload" href="assets/js/catalog.js">
   <link rel="modulepreload" href="assets/js/clipboard.js">
   <link rel="modulepreload" href="assets/js/contract.js">
   <link rel="modulepreload" href="assets/js/devhooks.js">
@@ -156,6 +168,22 @@
                 <h2 class="step-title" id="step-3-title" tabindex="-1">Write the label</h2>
                 <p class="step-lede">What you type shows up on the cart.</p>
 
+                <div class="update-choice">
+                  <div class="field field-check" data-field="isUpdate">
+                    <input type="checkbox" id="isUpdate" name="isUpdate" aria-controls="updates-field">
+                    <label for="isUpdate">This is a new version of a game already on Brew Retro</label>
+                  </div>
+                  <div class="field" data-field="updates" id="updates-field" hidden>
+                    <label for="updates">Which game?</label>
+                    <p class="hint" id="updates-hint">It keeps its page, its plays and its likes. A person checks every new version before it replaces the old one.</p>
+                    <select id="updates" name="updates">
+                      <option value="">Choose a game…</option>
+                    </select>
+                    <p class="field-status" id="updates-status" aria-live="polite"></p>
+                    <p class="field-error" id="updates-error"></p>
+                  </div>
+                </div>
+
                 <div class="field" data-field="title">
                   <label for="title">Title</label>
                   <p class="hint" id="title-hint">Taken from your ROM. Make it read the way it should in the library.</p>
@@ -170,6 +198,14 @@
                   <textarea id="description" name="description" maxlength="280" rows="3" required></textarea>
                   <p class="counter" id="description-count"></p>
                   <p class="field-error" id="description-error"></p>
+                </div>
+
+                <div class="field" data-field="controls">
+                  <label for="controls">How to play <span class="optional">(optional)</span></label>
+                  <p class="hint" id="controls-hint">One line on the buttons, shown under the player. For example: D-pad moves, A jumps, B runs. Start pauses.</p>
+                  <input type="text" id="controls" name="controls" maxlength="160" autocomplete="off">
+                  <p class="counter" id="controls-count"></p>
+                  <p class="field-error" id="controls-error"></p>
                 </div>
 
                 <div class="field" data-field="creatorName">
@@ -272,7 +308,7 @@
 
             <section class="success" id="success" aria-labelledby="success-title" tabindex="-1" hidden>
               <h2 class="step-title" id="success-title">Your cart is in the queue</h2>
-              <p>A person will play it and add it to the library if it fits, usually within a few days. If there are questions, we will email you.</p>
+              <p id="success-text">A person will play it and add it to the library if it fits, usually within a few days. If there are questions, we will email you.</p>
               <div class="ticket">
                 <p class="label ticket-head"><span>Claim ticket</span><span id="ticket-date"></span></p>
                 <p class="ticket-title" id="ticket-title"></p>

@@ -320,6 +320,29 @@ kbd {
   color: var(--ink);
   font: inherit;
 }
+.field select {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 40px 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background-color: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  /* the drop-down arrow, as the library's sort menu */
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+.field select:hover { border-color: var(--ink); }
+.field select:focus-visible { outline-offset: 0; border-radius: 8px; border-color: var(--ink); }
 .field input:hover, .field textarea:hover { border-color: var(--ink); }
 .field textarea { resize: vertical; line-height: 1.5; }
 .field input::placeholder { color: var(--muted); opacity: 1; }
@@ -726,6 +749,9 @@ kbd {
 .device iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: inherit; }
 .device-note { margin: 12px auto 0; text-align: center; color: var(--muted); font-size: 0.8rem; max-width: 40ch; }
 @media (pointer: coarse) { .device-note { display: none; } }
+/* The creator's own "How to play" line: quiet, under the handheld, on touch screens too. */
+.how-to-play { margin: 14px auto 0; max-width: 46ch; text-align: center; font-size: 0.9rem; line-height: 1.45; overflow-wrap: anywhere; }
+.how-to-play-h { display: block; margin-bottom: 2px; color: var(--muted); }
 
 .side-col { min-width: 0; }
 /* Skeleton text bars in the side column until the catalog arrives. */
@@ -1420,6 +1446,12 @@ a.tag:hover { background: var(--sunk); }
 .field-check .field-error { grid-column: 2; }
 
 .more-details { margin: 0 0 8px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+/* "A new version of a game already here": first in the label step, set apart from the label itself. */
+.update-choice { margin: 0 0 24px; padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: 10px; }
+.update-choice .field { margin: 0; }
+.update-choice .field + .field { margin-top: 16px; }
+.update-choice .field-status:empty { display: none; }
+.update-choice .field-status { margin: 6px 0 0; color: var(--muted); font-size: 0.9rem; }
 .more-details summary { min-height: 56px; font-weight: 700; }
 .more-body { padding: 10px 0 2px; }
 

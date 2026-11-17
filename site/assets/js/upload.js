@@ -16,8 +16,8 @@ import {
   showRomInPlayer, stopPlayer,
 } from './upload-cover.js';
 import {
-  buildMeta, clearDraft, focusField, honeypotValue, initDetails, invalidFields, LABEL_FIELDS,
-  labelValues, offerTitle, resetDetails, restoreDraft, SEND_FIELDS, showFieldError, validateFields,
+  buildMeta, clearDraft, focusField, honeypotValue, initDetails, invalidFields, isUpdate, LABEL_FIELDS,
+  labelValues, offerTitle, resetDetails, restoreDraft, SEND_FIELDS, showFieldError, updatedGame, validateFields,
 } from './upload-details.js';
 import { renderReview } from './upload-review.js';
 import {
@@ -80,7 +80,7 @@ function edit(step, field) {
 function onStepChange(step, previous) {
   if (previous === 2) quietPlayer();
   if (step === 4) {
-    renderReview({ rom: currentRom(), cover: currentCover(), meta: buildMeta() }, edit);
+    renderReview({ rom: currentRom(), cover: currentCover(), meta: buildMeta(), updated: updatedGame() }, edit);
     updateMissing();
   }
 }
@@ -162,7 +162,13 @@ function onSubmit(e) {
   }
 }
 
+const SUCCESS_TEXT = {
+  game: 'A person will play it and add it to the library if it fits, usually within a few days. If there are questions, we will email you.',
+  update: 'A person will play it and, if it fits, put it in place of the version in the library, usually within a few days. Its page, plays and likes stay. If there are questions, we will email you.',
+};
+
 function showSuccess(id, title) {
+  $('success-text').textContent = isUpdate() ? SUCCESS_TEXT.update : SUCCESS_TEXT.game;
   clearDraft();
   stopPlayer();
   $('success-id').textContent = id;

@@ -2,6 +2,9 @@
 // of step 4 (Send). Inline validation that matches the server's rules, shown when a field is
 // left rather than while typing; character counters that appear near the limit; tag chips (up
 // to MAX_TAGS); and a draft of the text fields kept in sessionStorage so a reload loses nothing.
+// Step 3 starts with "This is a new version of a game already on Brew Retro": ticked, it asks
+// which live game (sent as `updates`, its URL name) and fills the empty fields from that game.
+import { loadCatalog } from './catalog.js';
 import {
   EMAIL_RE, FIELD_LIMITS, HIDDEN_CHARS_RE, LINK_PROTOCOL, MAX_TAGS, TAGS,
 } from './contract.js';
@@ -12,15 +15,18 @@ import { session } from './storage.js';
 const DRAFT_KEY = 'brew-retro-upload-draft';
 const DRAFT_SAVE_DELAY_MS = 250;
 
-const TEXT_FIELDS = ['title', 'description', 'creatorName', 'creatorUrl', 'sourceUrl', 'license', 'concept', 'contactEmail'];
-const OPTIONAL_TEXT_FIELDS = ['creatorUrl', 'sourceUrl', 'license', 'concept'];
-const COUNTED = ['title', 'description', 'creatorName', 'license', 'concept'];
+const TEXT_FIELDS = ['title', 'description', 'controls', 'creatorName', 'creatorUrl', 'sourceUrl', 'license', 'concept', 'contactEmail'];
+const OPTIONAL_TEXT_FIELDS = ['controls', 'creatorUrl', 'sourceUrl', 'license', 'concept'];
+// The optional fields inside "More details" (How to play sits with the description).
+const MORE_FIELDS = ['creatorUrl', 'sourceUrl', 'license', 'concept'];
+const COUNTED = ['title', 'description', 'controls', 'creatorName', 'license', 'concept'];
 const MULTILINE = new Set(['description', 'concept']);
 const URL_FIELDS = new Set(['creatorUrl', 'sourceUrl']);
 // The server's names for the fields its moderation rules check, so the browser says the same.
 const RULE_LABELS = {
   title: 'Title',
   description: 'Description',
+  controls: 'How to play',
   creatorName: 'Creator name',
   creatorUrl: 'Creator link',
   sourceUrl: 'Source link',
@@ -38,15 +44,19 @@ const CONTROL_RE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
 const CONTROL_RE_WITH_NL = /[\u0000-\u001f\u007f-\u009f]/;
 
 /** Every field that is validated (and that the server may name in an error), in form order. */
-export const FIELDS = ['title', 'description', 'creatorName', 'tags', 'creatorUrl', 'sourceUrl', 'license', 'concept', 'contactEmail', 'confirmOriginal'];
+export const FIELDS = ['updates', 'title', 'description', 'controls', 'creatorName', 'tags', 'creatorUrl', 'sourceUrl', 'license', 'concept', 'contactEmail', 'confirmOriginal'];
 /** The fields each step asks for. */
-export const LABEL_FIELDS = FIELDS.slice(0, 8);
 export const SEND_FIELDS = ['contactEmail', 'confirmOriginal'];
+export const LABEL_FIELDS = FIELDS.filter((name) => !SEND_FIELDS.includes(name));
 
 const $ = (id) => document.getElementById(id);
 const form = $('details-form');
 const tagList = $('tags');
 const more = $('more');
+const isUpdateBox = $('isUpdate');
+const updatesField = $('updates-field');
+const updatesSelect = $('updates');
+const updatesStatus = $('updates-status');
 
 let tags = [];
 const touched = new Set();
@@ -70,6 +80,10 @@ function isLinkUrl(v) {
 /** The validation message for a field, or '' when it is fine. */
 function validate(name) {
   if (name === 'tags') return tags.length ? '' : 'Pick at least one tag.';
+  if (name === 'updates') {
+    if (!isUpdateBox.checked) return '';
+    return value('updates') ? '' : 'Pick the game this is a new version of, or untick the box above to send a new game.';
+  }
   if (name === 'confirmOriginal') {
     return $(name).checked ? '' : 'Please confirm that you made this game or have the right to share it.';
   }
@@ -124,6 +138,100 @@ export function validateFields(names = FIELDS) {
 /** The fields among `names` that are not acceptable yet, without showing anything. */
 export function invalidFields(names = FIELDS) {
   return names.filter((name) => validate(name));
+}
+
+/* ------------------------------------------------------------------ */
+/* "A new version of a game already on Brew Retro"                     */
+
+let liveGames = null; // the live catalog, once loaded for the game picker
+let picking = null;
+let pendingSlug = ''; // a choice from a restored draft, kept until the list has loaded
+
+/** Fill the game picker from the live catalog, by title. Loaded the first time it is needed. */
+function loadGamePicker() {
+  if (!picking) {
+    updatesStatus.textContent = 'Loading the library…';
+    picking = loadCatalog().then((games) => {
+      liveGames = games;
+      const sorted = games.slice().sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+      updatesSelect.replaceChildren(el('option', { value: '' }, 'Choose a game…'),
+        ...sorted.map((g) => el('option', { value: g.slug }, `${g.title} by ${g.creator.name}`)));
+      if (pendingSlug && games.some((g) => g.slug === pendingSlug)) updatesSelect.value = pendingSlug;
+      pendingSlug = '';
+      updatesStatus.textContent = '';
+    }).catch(() => {
+      picking = null; // try again on the next tick of the box
+      updatesStatus.textContent = 'The list of games didn’t load. Check your connection, then untick and tick the box again.';
+    });
+  }
+  return picking;
+}
+
+/**
+ * An update replaces every detail of the live game with what is sent, so the empty fields start
+ * from the live game's own (a title still taken from the ROM counts as empty). Nothing typed is
+ * ever overwritten, and "Played on a Chromatic" is left to the person.
+ */
+function fillFromLiveGame(slug) {
+  const game = liveGames && liveGames.find((g) => g.slug === slug);
+  if (!game) return;
+  const from = {
+    title: game.title, description: game.description, controls: game.controls, creatorName: game.creator.name,
+    creatorUrl: game.creator.url || '', sourceUrl: game.sourceUrl || '', license: game.license, concept: game.concept,
+  };
+  let filled = 0;
+  for (const [name, v] of Object.entries(from)) {
+    const current = $(name).value.trim();
+    const offered = name === 'title' && current && current === prefilledTitle;
+    if (!v || (current && !offered)) continue;
+    $(name).value = String(v).slice(0, FIELD_LIMITS[name]);
+    if (name === 'title') prefilledTitle = '';
+    if (touched.has(name)) check(name);
+    filled++;
+  }
+  if (!tags.length && game.tags.length) {
+    tags = game.tags.slice(0, MAX_TAGS);
+    renderTags();
+    filled++;
+  }
+  if (MORE_FIELDS.some((name) => value(name))) more.open = true;
+  for (const name of COUNTED) updateCounter(name);
+  updatesStatus.textContent = filled
+    ? 'The empty details below are filled in from the live game. Change whatever is different in this version.'
+    : '';
+}
+
+function showUpdateChoice() {
+  updatesField.hidden = !isUpdateBox.checked;
+  if (isUpdateBox.checked) loadGamePicker();
+  else showFieldError('updates', '');
+}
+
+function bindUpdateChoice() {
+  isUpdateBox.addEventListener('change', () => {
+    showUpdateChoice();
+    if (isUpdateBox.checked) updatesSelect.focus();
+    saveDraft();
+    onChange();
+  });
+  updatesSelect.setAttribute('aria-describedby', 'updates-hint updates-status updates-error');
+  updatesSelect.addEventListener('change', () => {
+    touched.add('updates');
+    check('updates');
+    if (value('updates')) fillFromLiveGame(value('updates'));
+    saveDraft();
+    onChange();
+  });
+}
+
+/** Whether this is a new version of a live game (for the success screen). */
+export function isUpdate() {
+  return isUpdateBox.checked && Boolean(value('updates'));
+}
+
+/** The live game this updates, as the library lists it, or null. */
+export function updatedGame() {
+  return (isUpdate() && liveGames && liveGames.find((g) => g.slug === value('updates'))) || null;
 }
 
 /** Focus a field, opening "More details" first when it is in there. */
@@ -225,7 +333,10 @@ function saveDraft() {
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
     // `offeredTitle` remembers whether the title is still the one taken from the ROM.
-    const draft = { fields: {}, tags: tags.slice(), verifiedOnChromatic: $('verifiedOnChromatic').checked, offeredTitle: prefilledTitle };
+    const draft = {
+      fields: {}, tags: tags.slice(), verifiedOnChromatic: $('verifiedOnChromatic').checked, offeredTitle: prefilledTitle,
+      updates: isUpdateBox.checked ? value('updates') || pendingSlug : null,
+    };
     for (const name of TEXT_FIELDS) draft.fields[name] = $(name).value;
     session.set(DRAFT_KEY, JSON.stringify(draft));
   }, DRAFT_SAVE_DELAY_MS);
@@ -257,8 +368,13 @@ export function restoreDraft() {
   if (Array.isArray(draft.tags)) tags = [...new Set(draft.tags.filter((t) => TAGS.includes(t)))].slice(0, MAX_TAGS);
   $('verifiedOnChromatic').checked = draft.verifiedOnChromatic === true;
   if (typeof draft.offeredTitle === 'string') prefilledTitle = draft.offeredTitle;
+  if (typeof draft.updates === 'string') {
+    isUpdateBox.checked = true;
+    pendingSlug = draft.updates;
+    showUpdateChoice();
+  }
   // Show restored optional details rather than hiding them behind the closed section.
-  if (OPTIONAL_TEXT_FIELDS.some((name) => value(name)) || $('verifiedOnChromatic').checked) more.open = true;
+  if (MORE_FIELDS.some((name) => value(name)) || $('verifiedOnChromatic').checked) more.open = true;
   renderTags();
   for (const name of COUNTED) updateCounter(name);
   return Boolean(draft.fields && Object.values(draft.fields).some((v) => typeof v === 'string' && v.trim()));
@@ -301,6 +417,7 @@ export function buildMeta() {
     const v = value(name);
     if (v) meta[name] = v;
   }
+  if (isUpdate()) meta.updates = value('updates');
   return meta;
 }
 
@@ -314,6 +431,7 @@ export function initDetails(callback) {
   onChange = callback;
   buildTags();
   bindFields();
+  bindUpdateChoice();
 }
 
 /** Clear the form for another game. The fields in `keep` (who you are) stay filled in. */
@@ -322,6 +440,9 @@ export function resetDetails(keep = []) {
   form.reset();
   for (const [name, v] of kept) $(name).value = v;
   more.open = false;
+  showUpdateChoice();
+  pendingSlug = '';
+  updatesStatus.textContent = '';
   tags = [];
   prefilledTitle = '';
   renderTags();

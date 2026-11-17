@@ -464,6 +464,19 @@
   font: 700 var(--fs-micro)/1.6 var(--mono);
   letter-spacing: 0.04em;
 }
+/* A new version of a live game: a quiet mark in the accent colour (a flag is the warning one). */
+.update-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border: 1px solid var(--accent-edge);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font: 700 var(--fs-micro)/1.6 var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 @media (max-width: 559px) {
   /* Phones: one row per game, cartridge left (about 1x cover), the facts beside it. */
   .shelf { grid-template-columns: minmax(0, 1fr); gap: 24px; }
@@ -506,6 +519,11 @@
 .desk-byline { margin: 0; color: var(--muted); font: var(--fs-small) var(--mono); overflow-wrap: anywhere; }
 .desk-byline strong { color: var(--ink); }
 .desk-byline time, .shelf-facts time { white-space: nowrap; } /* "sent 3 hours ago" stays in one piece */
+
+/* An update: which live game it is a new version of (or that the game has gone). */
+.desk-update { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 10px 0 0; font-size: var(--fs-small); overflow-wrap: anywhere; }
+.desk-update .update-chip { margin-right: 2px; }
+.desk-update.is-gone { color: var(--warn-ink); }
 
 /* Flags, called out on top in words; each jumps to its field. */
 .callout { margin: 0; padding: 12px 16px; border: 1px solid var(--warn-line); border-radius: var(--radius); background: var(--warn-bg); color: var(--warn-ink); }
@@ -592,6 +610,28 @@
 .url-status { margin: 6px 0 0; font-size: var(--fs-small); font-weight: 600; }
 .url-ok { color: var(--ok-ink); }
 .url-bad { color: var(--warn-ink); }
+
+/* An update keeps its address: the same box, read-only. */
+.url-fixed-h { margin: 0 0 6px; }
+.url-fixed { flex: 1 0 auto; min-width: 0; padding: 8px 12px 8px 1px; font: 600 1rem var(--mono); overflow-wrap: anywhere; }
+.url-field.is-fixed .url-input { background: var(--surface); box-shadow: none; }
+.url-field.is-fixed .url-input:hover { border-color: var(--line-strong); }
+
+/* What an update changes: each changed field now and new, then the covers side by side. */
+.sheet-changes { border-color: var(--accent-edge); }
+.change-list { margin: 0; }
+.change-row { padding: 8px 0; border-top: 1px solid var(--line); }
+.change-row:first-child { border-top: 0; }
+.change-row dt { margin-bottom: 4px; color: var(--muted); font: 600 var(--fs-label) var(--mono); letter-spacing: 0.04em; }
+.change-row dd { display: grid; gap: 4px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 560px) { .change-row dd { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
+.change-old { color: var(--muted); }
+.change-tag { display: inline-block; min-width: 3.2em; margin-right: 6px; font: 700 var(--fs-micro)/1.7 var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
+.change-new .change-tag { color: var(--accent-ink); }
+.change-same { margin: 8px 0 0; }
+.cover-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 160px)); gap: 16px; margin-top: 12px; }
+.cover-side { display: grid; gap: 6px; margin: 0; justify-items: start; }
+.cover-side .cover { width: 100%; height: auto; border-radius: 4px; box-shadow: 0 0 0 1px var(--line); }
 
 /* Fact lists: label left, value right; a flagged field lights up in the warning colour. */
 .sheet-list { margin: 0; }

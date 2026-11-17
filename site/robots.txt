@@ -1,0 +1,7 @@
+# Everything public may be crawled. The admin page and the API are not pages. The sitemap is made
+# by tools/package.py at build time; this address must match PUBLIC_ORIGIN in tools/rules.py.
+User-agent: *
+Disallow: /admin/
+Disallow: /api/
+
+Sitemap: https://playbrewretro.com/sitemap.xml

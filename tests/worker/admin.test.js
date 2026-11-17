@@ -76,7 +76,8 @@ export default function register({
     const r = await call(adminRequest('/api/admin/submissions'), env);
     eq(r.status, 200);
     eq(r.body.submissions.map((s) => s.id), [...ids, '000000-aaaaaaaa']);
-    eq(Object.keys(r.body.submissions[0]), ['id', 'title', 'creatorName', 'receivedAt', 'sizeBytes', 'sha256', 'flags']);
+    eq(Object.keys(r.body.submissions[0]), ['id', 'title', 'creatorName', 'receivedAt', 'sizeBytes', 'sha256', 'flags', 'updates']);
+    eq(r.body.submissions[0].updates, null, 'not an update');
     eq(r.body.submissions[0].flags, 0);
     eq(r.body.submissions[0].title, 'Game 0');
     assert(!JSON.stringify(r.body).includes('tester@example.com'), 'no email in list');

@@ -13,7 +13,7 @@ returns. Same routes, check order, status codes and error codes as production; s
     var ADMIN_HOST                      serve.py --admin-host (default: none, admin on any host)
     KV rate-limit counters              in memory, reset when the server restarts
     the moderation word lists           read from the worker's MODERATION block (moderation.py)
-    publishing as a commit on GitHub    add_game.py's edit of the local site folder (no git)
+    publishing as a commit on GitHub    add_game.py's edit of the local site folder (no git), an update too
     removing a game as a commit         remove_game.py's edit of the local site folder (no git)
     owner emails and usage alerts       not sent
     the request estimate (D1 usage_days) not kept: the overview says it is not sampled
@@ -501,6 +501,9 @@ class LocalApi:
         except (UnicodeDecodeError, ValueError):
             meta_obj = None
         meta = check_meta(meta_obj, self.words)
+        if "updates" in meta and not self._catalog_has_slug(meta["updates"]):
+            raise ApiError(400, "invalid_field",
+                           "That game is not in the library any more. Pick another, or send this as a new game.", "updates")
 
         # 5. ROM: the header, the header title's wording, the ban list. Then the cover.
         if "rom" not in parts or not parts["rom"][0]:
@@ -768,8 +771,9 @@ class LocalApi:
     # --- POST /api/admin/submissions/<id>/publish ------------------------------------------
     def _publish(self, req: Request, sub_id: str) -> Response:
         """The worker publishes as a commit on GitHub; here add_game.py edits the site folder,
-        with the same checks, order, answers and clean-up (and no git)."""
-        slug, added_at = _publish_body(req, self.now())
+        with the same checks, order, answers and clean-up (and no git). A record that `updates` a
+        live game is published as an update of it unless the body says `asNew`."""
+        body = _publish_body(req)
         store = self.submissions
         record, rom, cover = store.record(sub_id), store.file(sub_id, "rom.gbc"), store.file(sub_id, "cover.png")
         if record is None or rom is None or cover is None:
@@ -788,6 +792,19 @@ class LocalApi:
             meta = check_meta(record_meta(record))  # without the word lists, as review.py
         except SubmissionError as e:
             raise unfit(f"{e.field}: {e.message}")
+        today = utc_day(self.now())
+        if "updates" in meta and body.get("asNew") is not True:
+            if "slug" in body:
+                raise ApiError(400, "invalid_field",
+                               "An update keeps the address of the game it updates; leave the URL name out.", "slug")
+            if "addedAt" in body:
+                raise ApiError(400, "invalid_field",
+                               "An update keeps the date the game was first added; send updatedAt instead.", "addedAt")
+            return self._publish_update(sub_id, meta, rom, cover, sha, body.get("updatedAt", today))
+        if "updatedAt" in body:
+            raise ApiError(400, "invalid_field", "updatedAt is only for an update of a live game.", "updatedAt")
+        added_at = body.get("addedAt", today)
+        slug = body.get("slug")
         if slug is None:
             slug = add_game.slugify(meta["title"])
         if not slug:
@@ -801,7 +818,8 @@ class LocalApi:
             live = rom_shas_of(games).get(sha)
             if live is not None:  # published before; finish the clean-up
                 store.delete(sub_id)
-                return json_response(200, {"published": True, "slug": live, "commit": None, "alreadyPublished": True})
+                return json_response(200, {"published": True, "slug": live, "commit": None, "alreadyPublished": True,
+                                           "updated": False})
             if slug in slugs_of(games) or os.path.exists(os.path.join(self.site_dir, "games", slug)):
                 raise ApiError(409, "slug_taken", f'The URL name "{slug}" is already used in the catalog; choose another.',
                                "slug")
@@ -812,7 +830,46 @@ class LocalApi:
                 raise unfit(str(e).strip())
             add_game.apply(plan, self.site_dir)
             store.delete(sub_id)
-        return json_response(200, {"published": True, "slug": slug, "commit": None, "alreadyPublished": False})
+        return json_response(200, {"published": True, "slug": slug, "commit": None, "alreadyPublished": False,
+                                   "updated": False})
+
+    def _publish_update(self, sub_id: str, meta: Dict[str, Any], rom: bytes, cover: bytes, sha: str,
+                        updated_at: str) -> Response:
+        """The worker's publishUpdate: add_game.plan_update on the site folder (the ROM and cover
+        written over the old ones, the entry replaced in place keeping its slug and addedAt)."""
+        slug = meta["updates"]
+        store = self.submissions
+        with self.publish_lock:
+            try:
+                games = load_games(read_catalog_text(self.site_dir))
+            except CatalogError as e:
+                raise ApiError(502, "publish_failed", f"games.json is not a valid catalog: {e}")
+            live = rom_shas_of(games).get(sha)
+            if live is not None:  # the update landed before; finish the clean-up
+                store.delete(sub_id)
+                return json_response(200, {"published": True, "slug": live, "commit": None, "alreadyPublished": True,
+                                           "updated": True})
+            index = find_index(games, slug)
+            if index is None:
+                raise ApiError(404, "unknown_game", f'"{slug}" is not in the library any more, so there is nothing to '
+                               "update. Publish it as a new game instead.", "updates")
+            added_at = games[index].get("addedAt")
+            if not _is_real_date(added_at):
+                raise ApiError(502, "publish_failed", f'The catalog entry for "{slug}" has no valid addedAt; '
+                               "update this game with review.py instead.")
+            if updated_at < added_at:
+                raise ApiError(400, "invalid_field",
+                               f"updatedAt can't be before the game was first added ({added_at}).", "updatedAt")
+            fields = add_game.fields_from_meta(meta, added_at, slug)
+            fields.updated_at = updated_at
+            try:
+                plan = add_game.plan_update(self.site_dir, fields, slug, rom, cover)
+            except (add_game.AddError, CatalogError) as e:
+                raise ApiError(422, "invalid_submission", f"This submission can't be published: {str(e).strip()}")
+            add_game.apply_update(plan, self.site_dir)
+            store.delete(sub_id)
+        return json_response(200, {"published": True, "slug": slug, "commit": None, "alreadyPublished": False,
+                                   "updated": True})
 
     # --- DELETE /api/admin/games/<slug> -----------------------------------------------------
     def _remove_game(self, req: Request, slug: str) -> Response:
@@ -888,6 +945,14 @@ class LocalApi:
         return json_response(200, {"counted": counted})
 
 
+    def _catalog_has_slug(self, slug: str) -> bool:
+        """Whether the live catalog lists `slug`; fails open, as the worker (publishing checks again)."""
+        try:
+            return slug in slugs_of(load_games(read_catalog_text(self.site_dir)))
+        except CatalogError as e:
+            print(f"update check skipped: could not read the catalog: {e}", file=sys.stderr)
+            return True
+
     def _catalog_slugs(self) -> Set[str]:
         try:
             return slugs_of(load_games(read_catalog_text(self.site_dir)))
@@ -910,22 +975,28 @@ def _session_cookie(req: Request, value: str, max_age: int) -> str:
     return f"{SESSION_COOKIE}={value}; Path=/api/admin; Max-Age={max_age}; HttpOnly{secure}; SameSite=Strict"
 
 
-def _publish_body(req: Request, now: float) -> Tuple[Optional[str], str]:
-    """(slug or None, addedAt) from the optional JSON body; an empty POST is the same as {}."""
-    has_body = req.headers.get("Content-Type") is not None or req.headers.get("Content-Length") not in (None, "0")
-    body = _read_json_object(req, PUBLISH_BODY_MAX, ("slug", "addedAt")) if has_body else {}
-    slug = body.get("slug")
-    if "slug" in body and not is_valid_slug(slug):
-        raise _bad_slug()
-    added_at = body.get("addedAt", utc_day(now))
+def _is_real_date(value: Any) -> bool:
+    """A real date as YYYY-MM-DD, as the worker's isRealDate."""
     try:
-        ok = isinstance(added_at, str) and DATE_RE.match(added_at) is not None \
-            and datetime.date.fromisoformat(added_at).isoformat() == added_at
+        return isinstance(value, str) and DATE_RE.match(value) is not None \
+            and datetime.date.fromisoformat(value).isoformat() == value
     except ValueError:
-        ok = False
-    if not ok:
-        raise ApiError(400, "invalid_field", "addedAt must be a real date as YYYY-MM-DD.", "addedAt")
-    return slug, added_at
+        return False
+
+
+def _publish_body(req: Request) -> Dict[str, Any]:
+    """The optional { slug, addedAt, updatedAt, asNew } body, shapes checked; an empty POST is the
+    same as {}. Which fields fit depends on the record (LocalApi._publish), as in the worker."""
+    has_body = req.headers.get("Content-Type") is not None or req.headers.get("Content-Length") not in (None, "0")
+    body = _read_json_object(req, PUBLISH_BODY_MAX, ("slug", "addedAt", "updatedAt", "asNew")) if has_body else {}
+    if "slug" in body and not is_valid_slug(body["slug"]):
+        raise _bad_slug()
+    for field in ("addedAt", "updatedAt"):
+        if field in body and not _is_real_date(body[field]):
+            raise ApiError(400, "invalid_field", f"{field} must be a real date as YYYY-MM-DD.", field)
+    if "asNew" in body and not isinstance(body["asNew"], bool):
+        raise ApiError(400, "invalid_field", "asNew must be true or false.", "asNew")
+    return body
 
 
 def _remove_body(req: Request) -> Tuple[bool, Optional[str]]:

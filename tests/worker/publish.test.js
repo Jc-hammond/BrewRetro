@@ -93,7 +93,7 @@ export default function register({
         continue;
       }
       eq(r.status, 200, c.name + ' ' + JSON.stringify(r.body));
-      eq(r.body, { published: true, slug: c.expect.slug, commit: gh.head, alreadyPublished: false }, c.name);
+      eq(r.body, { published: true, slug: c.expect.slug, commit: gh.head, alreadyPublished: false, updated: false }, c.name);
       const files = gh.files();
       const old = gh.files(before);
       const changed = [...files.keys()].filter((p) => !old.has(p) || !same(old.get(p), files.get(p))).sort();
@@ -216,7 +216,7 @@ export default function register({
     gh.requests.length = 0;
     const again = await publish(env, clock, gh, id, { addedAt: '2027-01-01', slug: 'another-name' });
     eq(again.status, 200);
-    eq(again.body, { published: true, slug: 'star-hopper', commit: head, alreadyPublished: true });
+    eq(again.body, { published: true, slug: 'star-hopper', commit: head, alreadyPublished: true, updated: false });
     eq(gh.head, head, 'no second commit');
     assert(!gh.requests.some((q) => q.method !== 'GET'), 'no blobs, trees or commits');
     eq(kvKeysOf(env, c), []);

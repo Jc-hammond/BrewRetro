@@ -1,7 +1,7 @@
 // The game catalog (games.json): fetched once per page and normalised so the pages can trust
 // every field. Missing optional fields get safe defaults and unknown fields are ignored. Also the
 // site's URLs for games, the player and the filtered library.
-import { FIELD_LIMITS, MAX_SLUG_LENGTH, DATE_RE, SLUG_RE, TAGS } from './contract.js';
+import { ASSET_VERSION_LENGTH, FIELD_LIMITS, MAX_SLUG_LENGTH, DATE_RE, SLUG_RE, TAGS } from './contract.js';
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 
@@ -27,6 +27,14 @@ function safeRelPath(value) {
   return p;
 }
 
+/**
+ * A ROM or cover address with the build's version in it: the files are cached for a day, and an
+ * update replaces them under the same names, so the ROM's hash makes a new build a new address.
+ */
+export function versioned(path, sha256) {
+  return path && SHA256_RE.test(sha256) ? `${path}?v=${sha256.slice(0, ASSET_VERSION_LENGTH)}` : path;
+}
+
 function normaliseGame(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const slug = str(raw.slug);
@@ -42,21 +50,27 @@ function normaliseGame(raw) {
   const sha = str(rom.sha256).toLowerCase();
   const size = Number.isFinite(rom.sizeBytes) && rom.sizeBytes > 0 ? Math.floor(rom.sizeBytes) : null;
   const addedAt = DATE_RE.test(str(raw.addedAt)) ? str(raw.addedAt) : '';
+  const updatedAt = DATE_RE.test(str(raw.updatedAt)) ? str(raw.updatedAt) : '';
+  const romSha = SHA256_RE.test(sha) ? sha : '';
 
   return {
     slug,
     title,
     description: str(raw.description),
+    // "How to play": one line, shown under the player; '' when the game has none.
+    controls: str(raw.controls).replace(/\s+/g, ' ').slice(0, FIELD_LIMITS.controls),
     creator: { name: str(creator.name) || 'Unknown creator', url: safeHttpUrl(creator.url) },
     tags,
     addedAt,
+    updatedAt: updatedAt && updatedAt >= addedAt ? updatedAt : '',
     rom: {
       path: romPath,
+      url: versioned(romPath, romSha), // what pages link and fetch; `path` is the file itself
       sizeBytes: size,
-      sha256: SHA256_RE.test(sha) ? sha : '',
+      sha256: romSha,
       cgb: rom.cgb === 'only' || rom.cgb === 'enhanced' ? rom.cgb : '',
     },
-    cover: safeRelPath(raw.cover),
+    cover: versioned(safeRelPath(raw.cover), romSha),
     sourceUrl: safeHttpUrl(raw.sourceUrl),
     license: str(raw.license).slice(0, FIELD_LIMITS.license),
     verifiedOnChromatic: raw.verifiedOnChromatic === true,

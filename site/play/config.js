@@ -36,6 +36,10 @@ export const SHELLS = {
 export const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const SLUG_MAX_LENGTH = 48;
 
+/** ROM and cover URLs carry `?v=` and this many hex digits of the ROM's SHA-256: they are cached
+ *  for a day, and an update of a game replaces them under the same names (contract.js). */
+export const ASSET_VERSION_LENGTH = 12;
+
 /** Device layout when the viewport's width / height is at most this. */
 export const DEVICE_MAX_ASPECT = 0.8;
 

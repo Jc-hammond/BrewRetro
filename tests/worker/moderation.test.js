@@ -89,7 +89,8 @@ export default function register({
   // ---- POST /api/submissions: the text rules ----
 
   const FIELDS = [
-    ['title', 'title', 'Title'], ['description', 'description', 'Description'], ['creatorName', 'creator name', 'Creator name'],
+    ['title', 'title', 'Title'], ['description', 'description', 'Description'], ['controls', 'how-to-play line', 'How to play'],
+    ['creatorName', 'creator name', 'Creator name'],
     ['license', 'license', 'License'], ['concept', 'concept', 'Concept'],
   ];
 
@@ -182,6 +183,7 @@ export default function register({
     const meta = goodMeta({
       title: 'Zorbo Turnip Kart',
       description: 'Mail ada@example.com for radish tips.',
+      controls: 'A is radish, B asks ada@example.com.',
       creatorName: 'Turnip Fan',
       creatorUrl: 'https://192.168.1.20/me',
       sourceUrl: 'https://bit.ly/src',
@@ -196,6 +198,8 @@ export default function register({
       { type: 'commercial_title', field: 'title', note: 'Looks like the name of a commercial game or publisher ("zorbo").' },
       { type: 'language', field: 'description', note: 'Contains crude language ("radish").' },
       { type: 'contact_info', field: 'description', note: N.email },
+      { type: 'language', field: 'controls', note: 'Contains crude language ("radish").' },
+      { type: 'contact_info', field: 'controls', note: N.email },
       { type: 'language', field: 'creatorName', note: 'Contains crude language ("turnip").' },
       { type: 'link', field: 'creatorUrl', note: N.ip },
       { type: 'link', field: 'sourceUrl', note: N.shortener },
@@ -204,9 +208,9 @@ export default function register({
       { type: 'commercial_title', field: 'rom', note: 'Looks like the name of a commercial game or publisher ("mega quest").' },
     ]);
     eq(Object.keys(value).slice(-2), ['cover', 'flags'], 'flags come last');
-    eq(metadata.flags, 10);
+    eq(metadata.flags, 12);
     const list = await call(adminRequest('/api/admin/submissions'), env);
-    eq(list.body.submissions[0].flags, 10);
+    eq(list.body.submissions[0].flags, 12);
   });
 
   test('1d: commercial names only flag the title and the ROM title; language flags the ROM title', async () => {

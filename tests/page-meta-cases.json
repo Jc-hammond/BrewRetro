@@ -1,0 +1,99 @@
+{
+  "about": "Shared game page cases. tests/worker/pages.test.js runs them against site/_worker.js (gameHead and the page it serves) and tests/test_pagemeta.py against tools/pagemeta.py, so the worker and the local preview write the same <head>. Expected heads and pages were made by tools/pagemeta.py. `template` stands for site/game.html; `games` for games.json.",
+  "template": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <!-- page-meta -->\n  <title>Game \u2014 Brew Retro</title>\n  <meta property=\"og:title\" content=\"Brew Retro\">\n  <!-- /page-meta -->\n  <script type=\"module\" src=\"assets/js/game.js\"></script>\n</head>\n<body></body>\n</html>\n",
+  "games": [
+    {
+      "slug": "star-hopper",
+      "title": "Star Hopper",
+      "description": "Hop between asteroids. Collect every star.",
+      "creator": {
+        "name": "Ada Example",
+        "url": "https://example.com/ada"
+      },
+      "tags": [
+        "platformer",
+        "rpg"
+      ],
+      "addedAt": "2026-11-13",
+      "cover": "games/star-hopper/cover.png"
+    },
+    {
+      "slug": "hostile",
+      "title": "\"><script>alert(1)</script> $& $' $1",
+      "description": "</script><script>alert(2)</script> & 'quoted' \"double\"\nsecond line \u2028 <!-- -->",
+      "creator": {
+        "name": "<img src=x onerror=alert(3)>",
+        "url": "javascript:alert(4)"
+      },
+      "tags": [
+        "other"
+      ],
+      "addedAt": "2026-11-14"
+    },
+    {
+      "slug": "bare",
+      "title": "Bare Game",
+      "description": "",
+      "creator": {
+        "name": "Someone"
+      },
+      "tags": [],
+      "addedAt": "not a date"
+    },
+    {
+      "slug": "moon-hop",
+      "title": "Moon Hop",
+      "description": "Hop across the moon.",
+      "controls": "D-pad moves, A jumps.",
+      "creator": {
+        "name": "Ada"
+      },
+      "tags": [
+        "platformer"
+      ],
+      "addedAt": "2026-11-01",
+      "updatedAt": "2026-11-16",
+      "rom": {
+        "path": "games/moon-hop/moon-hop.gbc",
+        "sizeBytes": 32768,
+        "sha256": "d9a945a7aa1144845fa74c46fb2985517c6f359ed546a2763371113daafbf7b0",
+        "cgb": "only"
+      },
+      "cover": "games/moon-hop/cover.png"
+    }
+  ],
+  "unknown": [
+    "nope",
+    "",
+    "Star-Hopper",
+    "star-hopper/",
+    "constructor",
+    "__proto__"
+  ],
+  "cases": [
+    {
+      "name": "an ordinary game: creator link, two tags (rpg is written RPG), a date",
+      "slug": "star-hopper",
+      "head": "  <title>Star Hopper by Ada Example \u2014 Brew Retro</title>\n  <meta name=\"description\" content=\"Hop between asteroids. Collect every star.\">\n  <link rel=\"canonical\" href=\"https://playbrewretro.com/game.html?g=star-hopper\">\n  <meta property=\"og:site_name\" content=\"Brew Retro\">\n  <meta property=\"og:type\" content=\"website\">\n  <meta property=\"og:title\" content=\"Star Hopper by Ada Example\">\n  <meta property=\"og:description\" content=\"Hop between asteroids. Collect every star.\">\n  <meta property=\"og:url\" content=\"https://playbrewretro.com/game.html?g=star-hopper\">\n  <meta property=\"og:image\" content=\"https://playbrewretro.com/cards/star-hopper.png\">\n  <meta property=\"og:image:width\" content=\"1200\">\n  <meta property=\"og:image:height\" content=\"630\">\n  <meta property=\"og:image:alt\" content=\"The cover of Star Hopper, on a cartridge\">\n  <meta name=\"twitter:card\" content=\"summary_large_image\">\n  <script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"VideoGame\",\"name\":\"Star Hopper\",\"description\":\"Hop between asteroids. Collect every star.\",\"url\":\"https://playbrewretro.com/game.html?g=star-hopper\",\"image\":\"https://playbrewretro.com/cards/star-hopper.png\",\"author\":{\"@type\":\"Person\",\"name\":\"Ada Example\",\"url\":\"https://example.com/ada\"},\"gamePlatform\":\"Game Boy Color\",\"genre\":[\"Platformer\",\"RPG\"],\"datePublished\":\"2026-11-13\"}</script>",
+      "page": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <!-- page-meta -->\n  <title>Star Hopper by Ada Example \u2014 Brew Retro</title>\n  <meta name=\"description\" content=\"Hop between asteroids. Collect every star.\">\n  <link rel=\"canonical\" href=\"https://playbrewretro.com/game.html?g=star-hopper\">\n  <meta property=\"og:site_name\" content=\"Brew Retro\">\n  <meta property=\"og:type\" content=\"website\">\n  <meta property=\"og:title\" content=\"Star Hopper by Ada Example\">\n  <meta property=\"og:description\" content=\"Hop between asteroids. Collect every star.\">\n  <meta property=\"og:url\" content=\"https://playbrewretro.com/game.html?g=star-hopper\">\n  <meta property=\"og:image\" content=\"https://playbrewretro.com/cards/star-hopper.png\">\n  <meta property=\"og:image:width\" content=\"1200\">\n  <meta property=\"og:image:height\" content=\"630\">\n  <meta property=\"og:image:alt\" content=\"The cover of Star Hopper, on a cartridge\">\n  <meta name=\"twitter:card\" content=\"summary_large_image\">\n  <script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"VideoGame\",\"name\":\"Star Hopper\",\"description\":\"Hop between asteroids. Collect every star.\",\"url\":\"https://playbrewretro.com/game.html?g=star-hopper\",\"image\":\"https://playbrewretro.com/cards/star-hopper.png\",\"author\":{\"@type\":\"Person\",\"name\":\"Ada Example\",\"url\":\"https://example.com/ada\"},\"gamePlatform\":\"Game Boy Color\",\"genre\":[\"Platformer\",\"RPG\"],\"datePublished\":\"2026-11-13\"}</script>\n  <!-- /page-meta -->\n  <script type=\"module\" src=\"assets/js/game.js\"></script>\n</head>\n<body></body>\n</html>\n"
+    },
+    {
+      "name": "text that tries to break out of attributes, the title, the JSON script and String#replace patterns",
+      "slug": "hostile",
+      "head": "  <title>&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt; $&amp; $&#39; $1 by &lt;img src=x onerror=alert(3)&gt; \u2014 Brew Retro</title>\n  <meta name=\"description\" content=\"&lt;/script&gt;&lt;script&gt;alert(2)&lt;/script&gt; &amp; &#39;quoted&#39; &quot;double&quot;\nsecond line \u2028 &lt;!-- --&gt;\">\n  <link rel=\"canonical\" href=\"https://playbrewretro.com/game.html?g=hostile\">\n  <meta property=\"og:site_name\" content=\"Brew Retro\">\n  <meta property=\"og:type\" content=\"website\">\n  <meta property=\"og:title\" content=\"&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt; $&amp; $&#39; $1 by &lt;img src=x onerror=alert(3)&gt;\">\n  <meta property=\"og:description\" content=\"&lt;/script&gt;&lt;script&gt;alert(2)&lt;/script&gt; &amp; &#39;quoted&#39; &quot;double&quot;\nsecond line \u2028 &lt;!-- --&gt;\">\n  <meta property=\"og:url\" content=\"https://playbrewretro.com/game.html?g=hostile\">\n  <meta property=\"og:image\" content=\"https://playbrewretro.com/cards/hostile.png\">\n  <meta property=\"og:image:width\" content=\"1200\">\n  <meta property=\"og:image:height\" content=\"630\">\n  <meta property=\"og:image:alt\" content=\"The cover of &quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt; $&amp; $&#39; $1, on a cartridge\">\n  <meta name=\"twitter:card\" content=\"summary_large_image\">\n  <script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"VideoGame\",\"name\":\"\\\"\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e $\\u0026 $' $1\",\"description\":\"\\u003c/script\\u003e\\u003cscript\\u003ealert(2)\\u003c/script\\u003e \\u0026 'quoted' \\\"double\\\"\\nsecond line \\u2028 \\u003c!-- --\\u003e\",\"url\":\"https://playbrewretro.com/game.html?g=hostile\",\"image\":\"https://playbrewretro.com/cards/hostile.png\",\"author\":{\"@type\":\"Person\",\"name\":\"\\u003cimg src=x onerror=alert(3)\\u003e\"},\"gamePlatform\":\"Game Boy Color\",\"genre\":[\"Other\"],\"datePublished\":\"2026-11-14\"}</script>",
+      "page": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <!-- page-meta -->\n  <title>&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt; $&amp; $&#39; $1 by &lt;img src=x onerror=alert(3)&gt; \u2014 Brew Retro</title>\n  <meta name=\"description\" content=\"&lt;/script&gt;&lt;script&gt;alert(2)&lt;/script&gt; &amp; &#39;quoted&#39; &quot;double&quot;\nsecond line \u2028 &lt;!-- --&gt;\">\n  <link rel=\"canonical\" href=\"https://playbrewretro.com/game.html?g=hostile\">\n  <meta property=\"og:site_name\" content=\"Brew Retro\">\n  <meta property=\"og:type\" content=\"website\">\n  <meta property=\"og:title\" content=\"&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt; $&amp; $&#39; $1 by &lt;img src=x onerror=alert(3)&gt;\">\n  <meta property=\"og:description\" content=\"&lt;/script&gt;&lt;script&gt;alert(2)&lt;/script&gt; &amp; &#39;quoted&#39; &quot;double&quot;\nsecond line \u2028 &lt;!-- --&gt;\">\n  <meta property=\"og:url\" content=\"https://playbrewretro.com/game.html?g=hostile\">\n  <meta property=\"og:image\" content=\"https://playbrewretro.com/cards/hostile.png\">\n  <meta property=\"og:image:width\" content=\"1200\">\n  <meta property=\"og:image:height\" content=\"630\">\n  <meta property=\"og:image:alt\" content=\"The cover of &quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt; $&amp; $&#39; $1, on a cartridge\">\n  <meta name=\"twitter:card\" content=\"summary_large_image\">\n  <script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"VideoGame\",\"name\":\"\\\"\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e $\\u0026 $' $1\",\"description\":\"\\u003c/script\\u003e\\u003cscript\\u003ealert(2)\\u003c/script\\u003e \\u0026 'quoted' \\\"double\\\"\\nsecond line \\u2028 \\u003c!-- --\\u003e\",\"url\":\"https://playbrewretro.com/game.html?g=hostile\",\"image\":\"https://playbrewretro.com/cards/hostile.png\",\"author\":{\"@type\":\"Person\",\"name\":\"\\u003cimg src=x onerror=alert(3)\\u003e\"},\"gamePlatform\":\"Game Boy Color\",\"genre\":[\"Other\"],\"datePublished\":\"2026-11-14\"}</script>\n  <!-- /page-meta -->\n  <script type=\"module\" src=\"assets/js/game.js\"></script>\n</head>\n<body></body>\n</html>\n"
+    },
+    {
+      "name": "no description (game.js's fallback sentence), no tags, no creator link, no valid date",
+      "slug": "bare",
+      "head": "  <title>Bare Game by Someone \u2014 Brew Retro</title>\n  <meta name=\"description\" content=\"Bare Game, a homebrew Game Boy Color game on Brew Retro.\">\n  <link rel=\"canonical\" href=\"https://playbrewretro.com/game.html?g=bare\">\n  <meta property=\"og:site_name\" content=\"Brew Retro\">\n  <meta property=\"og:type\" content=\"website\">\n  <meta property=\"og:title\" content=\"Bare Game by Someone\">\n  <meta property=\"og:description\" content=\"Bare Game, a homebrew Game Boy Color game on Brew Retro.\">\n  <meta property=\"og:url\" content=\"https://playbrewretro.com/game.html?g=bare\">\n  <meta property=\"og:image\" content=\"https://playbrewretro.com/cards/bare.png\">\n  <meta property=\"og:image:width\" content=\"1200\">\n  <meta property=\"og:image:height\" content=\"630\">\n  <meta property=\"og:image:alt\" content=\"The cover of Bare Game, on a cartridge\">\n  <meta name=\"twitter:card\" content=\"summary_large_image\">\n  <script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"VideoGame\",\"name\":\"Bare Game\",\"description\":\"Bare Game, a homebrew Game Boy Color game on Brew Retro.\",\"url\":\"https://playbrewretro.com/game.html?g=bare\",\"image\":\"https://playbrewretro.com/cards/bare.png\",\"author\":{\"@type\":\"Person\",\"name\":\"Someone\"},\"gamePlatform\":\"Game Boy Color\"}</script>",
+      "page": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <!-- page-meta -->\n  <title>Bare Game by Someone \u2014 Brew Retro</title>\n  <meta name=\"description\" content=\"Bare Game, a homebrew Game Boy Color game on Brew Retro.\">\n  <link rel=\"canonical\" href=\"https://playbrewretro.com/game.html?g=bare\">\n  <meta property=\"og:site_name\" content=\"Brew Retro\">\n  <meta property=\"og:type\" content=\"website\">\n  <meta property=\"og:title\" content=\"Bare Game by Someone\">\n  <meta property=\"og:description\" content=\"Bare Game, a homebrew Game Boy Color game on Brew Retro.\">\n  <meta property=\"og:url\" content=\"https://playbrewretro.com/game.html?g=bare\">\n  <meta property=\"og:image\" content=\"https://playbrewretro.com/cards/bare.png\">\n  <meta property=\"og:image:width\" content=\"1200\">\n  <meta property=\"og:image:height\" content=\"630\">\n  <meta property=\"og:image:alt\" content=\"The cover of Bare Game, on a cartridge\">\n  <meta name=\"twitter:card\" content=\"summary_large_image\">\n  <script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"VideoGame\",\"name\":\"Bare Game\",\"description\":\"Bare Game, a homebrew Game Boy Color game on Brew Retro.\",\"url\":\"https://playbrewretro.com/game.html?g=bare\",\"image\":\"https://playbrewretro.com/cards/bare.png\",\"author\":{\"@type\":\"Person\",\"name\":\"Someone\"},\"gamePlatform\":\"Game Boy Color\"}</script>\n  <!-- /page-meta -->\n  <script type=\"module\" src=\"assets/js/game.js\"></script>\n</head>\n<body></body>\n</html>\n"
+    },
+    {
+      "name": "an updated game: the card's address carries the ROM's version, and dateModified",
+      "slug": "moon-hop",
+      "head": "  <title>Moon Hop by Ada \u2014 Brew Retro</title>\n  <meta name=\"description\" content=\"Hop across the moon.\">\n  <link rel=\"canonical\" href=\"https://playbrewretro.com/game.html?g=moon-hop\">\n  <meta property=\"og:site_name\" content=\"Brew Retro\">\n  <meta property=\"og:type\" content=\"website\">\n  <meta property=\"og:title\" content=\"Moon Hop by Ada\">\n  <meta property=\"og:description\" content=\"Hop across the moon.\">\n  <meta property=\"og:url\" content=\"https://playbrewretro.com/game.html?g=moon-hop\">\n  <meta property=\"og:image\" content=\"https://playbrewretro.com/cards/moon-hop.png?v=d9a945a7aa11\">\n  <meta property=\"og:image:width\" content=\"1200\">\n  <meta property=\"og:image:height\" content=\"630\">\n  <meta property=\"og:image:alt\" content=\"The cover of Moon Hop, on a cartridge\">\n  <meta name=\"twitter:card\" content=\"summary_large_image\">\n  <script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"VideoGame\",\"name\":\"Moon Hop\",\"description\":\"Hop across the moon.\",\"url\":\"https://playbrewretro.com/game.html?g=moon-hop\",\"image\":\"https://playbrewretro.com/cards/moon-hop.png?v=d9a945a7aa11\",\"author\":{\"@type\":\"Person\",\"name\":\"Ada\"},\"gamePlatform\":\"Game Boy Color\",\"genre\":[\"Platformer\"],\"datePublished\":\"2026-11-01\",\"dateModified\":\"2026-11-16\"}</script>",
+      "page": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <!-- page-meta -->\n  <title>Moon Hop by Ada \u2014 Brew Retro</title>\n  <meta name=\"description\" content=\"Hop across the moon.\">\n  <link rel=\"canonical\" href=\"https://playbrewretro.com/game.html?g=moon-hop\">\n  <meta property=\"og:site_name\" content=\"Brew Retro\">\n  <meta property=\"og:type\" content=\"website\">\n  <meta property=\"og:title\" content=\"Moon Hop by Ada\">\n  <meta property=\"og:description\" content=\"Hop across the moon.\">\n  <meta property=\"og:url\" content=\"https://playbrewretro.com/game.html?g=moon-hop\">\n  <meta property=\"og:image\" content=\"https://playbrewretro.com/cards/moon-hop.png?v=d9a945a7aa11\">\n  <meta property=\"og:image:width\" content=\"1200\">\n  <meta property=\"og:image:height\" content=\"630\">\n  <meta property=\"og:image:alt\" content=\"The cover of Moon Hop, on a cartridge\">\n  <meta name=\"twitter:card\" content=\"summary_large_image\">\n  <script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"VideoGame\",\"name\":\"Moon Hop\",\"description\":\"Hop across the moon.\",\"url\":\"https://playbrewretro.com/game.html?g=moon-hop\",\"image\":\"https://playbrewretro.com/cards/moon-hop.png?v=d9a945a7aa11\",\"author\":{\"@type\":\"Person\",\"name\":\"Ada\"},\"gamePlatform\":\"Game Boy Color\",\"genre\":[\"Platformer\"],\"datePublished\":\"2026-11-01\",\"dateModified\":\"2026-11-16\"}</script>\n  <!-- /page-meta -->\n  <script type=\"module\" src=\"assets/js/game.js\"></script>\n</head>\n<body></body>\n</html>\n"
+    }
+  ]
+}

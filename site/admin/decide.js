@@ -1,7 +1,8 @@
 // The desk's decisions: the public-address (URL name) field and the sticky decision bar with
-// Approve & publish, Reject and Reject & ban. What they do matches tools/review.py: publishing
-// adds the game exactly as `review.py approve` does, rejecting deletes the submission, banning
-// first stops the same ROM coming back (then a failed delete still keeps it out).
+// Approve & publish (Publish update for a new version of a live game), Reject and Reject & ban.
+// What they do matches tools/review.py: publishing adds the game (or updates it) exactly as
+// `review.py approve` does, rejecting deletes the submission, banning first stops the same ROM
+// coming back (then a failed delete still keeps it out).
 import { el } from '../assets/js/dom.js';
 import { ApiFailure, request } from './api.js';
 import { markGone } from './gone.js';
@@ -22,6 +23,28 @@ function publishConsequence(target, address) {
   return target === 'github'
     ? `It goes live at ${address} in a minute or two.`
     : `It’s added to this server’s site folder at ${address}. Commit and push it yourself.`;
+}
+
+/** The same for an update: what is replaced, what stays, and when players get it. */
+function updateConsequence(target, address) {
+  const kept = 'Its address, its date added, its plays and its likes stay.';
+  return target === 'github'
+    ? `Its ROM, cover and details at ${address} are replaced by this version, live in a minute or two. ${kept}`
+    : `Its ROM, cover and details at ${address} are replaced in this server’s site folder. ${kept} Commit and push it yourself.`;
+}
+
+/**
+ * For an update: the game's address as a fixed box where the URL name field would be (an update
+ * keeps it), in the same shape, so the desk reads the same either way.
+ */
+export function fixedAddress(slug) {
+  return el('div', { class: 'field url-field is-fixed', id: 'field-slug' },
+    el('p', { class: 'label url-fixed-h' }, 'Address (kept)'),
+    el('div', { class: 'url-input' },
+      el('span', { class: 'url-prefix' }, el('span', {}, `${host()}/game.html?g=`)),
+      el('code', { class: 'url-fixed' }, slug)),
+    el('p', { class: 'url-status' }, el('span', { class: 'url-ok' }, el('span', { 'aria-hidden': 'true' }, '✓ '),
+      'An update keeps the game’s address, so its plays and likes stay.')));
 }
 
 /**
@@ -85,13 +108,17 @@ function publishFailureText(err) {
  * The sticky bar: Reject and Reject & ban on the left, Approve & publish on the right. Each button
  * is its own label; what it does is said once, in its confirm dialog, and its key is in the "?"
  * list (and the tooltip). `onDecided(message)` runs after a decision went through (the desk then
- * moves on). Returns { node, approve, reject, ban } so the desk can bind the shortcuts.
+ * moves on). `update` is null for a new game, else { slug, live } for a new version of a live game:
+ * `live` false when that game has left the library, which publishes it as a new game instead
+ * (with `slugField`); `onTargetGone()` runs when the server says the game left meanwhile.
+ * Returns { node, approve, reject, ban } so the desk can bind the shortcuts.
  */
-export function decisionBar(rec, session, slugField, onDecided) {
+export function decisionBar(rec, session, slugField, onDecided, { update = null, onTargetGone = () => {} } = {}) {
   const id = encodeURIComponent(rec.id);
   const title = rec.title || 'Untitled';
+  const updating = Boolean(update && update.live);
   const button = (label, key, cls) => el('button', { type: 'button', class: `btn ${cls}`, 'aria-keyshortcuts': key, title: `${label} (${key})` }, label);
-  const approveBtn = button('Approve & publish', 'A', 'btn-primary btn-approve');
+  const approveBtn = button(updating ? 'Publish update' : 'Approve & publish', 'A', 'btn-primary btn-approve');
   const rejectBtn = button('Reject', 'R', 'btn-reject');
   const banBtn = button('Reject & ban', 'B', 'btn-danger btn-ban');
   if (!session.publishing) {
@@ -101,10 +128,40 @@ export function decisionBar(rec, session, slugField, onDecided) {
   const bar = el('div', { class: 'decide', role: 'region', 'aria-label': 'Decision' },
     el('div', { class: 'decide-inner' }, rejectBtn, banBtn, approveBtn));
 
+  async function publishUpdate() {
+    const address = publicGameUrl(update.slug).replace(/^https?:\/\//, '');
+    const ok = await confirmAction({
+      title: `Publish this version of “${title}”?`, text: updateConsequence(session.publishTarget, address), ok: 'Publish update', tone: 'primary',
+    });
+    if (!ok) return;
+    setStatus(`Publishing the update of “${title}”…`, 'busy');
+    try {
+      const done = await whileBusy(approveBtn, 'Publishing…', bar, () => request(`submissions/${id}/publish`, { method: 'POST', body: { updatedAt: localDay() } }));
+      markGone('submissions', rec.id);
+      forgetLibrary();
+      const live = el('a', { href: publicGameUrl(done.slug), target: '_blank', rel: 'noopener' }, `“${title}”`);
+      onDecided(done.alreadyPublished
+        ? ['This version of ', live, ' was already published, so it left the queue.']
+        : ['Published the update of ', live, session.publishTarget === 'github' ? '. Players get it in a minute or two.' : ' to the site folder.']);
+    } catch (err) {
+      if (err instanceof ApiFailure && err.code === 'unknown_game' && err.field === 'updates') {
+        forgetLibrary();
+        setStatus(`“${update.slug}” left the library since, so there is nothing to update. It can be published as a new game instead.`, 'bad');
+        onTargetGone();
+        return;
+      }
+      setStatus(publishFailureText(err), 'bad');
+    }
+  }
+
   async function approve() {
     if (!session.publishing) {
       setStatus(['Publishing is off. Approve it from your computer instead: ',
-        el('code', {}, `python3 tools/review.py approve ${rec.id}`)], 'bad');
+        el('code', {}, `python3 tools/review.py approve ${rec.id}${update && !update.live ? ' --as-new' : ''}`)], 'bad');
+      return;
+    }
+    if (updating) {
+      await publishUpdate();
       return;
     }
     const problem = slugField.problem();
@@ -114,11 +171,15 @@ export function decisionBar(rec, session, slugField, onDecided) {
       return;
     }
     const address = publicGameUrl(slugField.current()).replace(/^https?:\/\//, '');
-    const ok = await confirmAction({ title: `Publish “${title}”?`, text: publishConsequence(session.publishTarget, address), ok: 'Publish', tone: 'primary' });
+    const ok = await confirmAction({
+      title: update ? `Publish “${title}” as a new game?` : `Publish “${title}”?`,
+      text: publishConsequence(session.publishTarget, address), ok: 'Publish', tone: 'primary',
+    });
     if (!ok) return;
     setStatus(`Publishing “${title}”…`, 'busy');
     const body = { addedAt: localDay() };
     if (slugField.chosen()) body.slug = slugField.chosen();
+    if (update) body.asNew = true; // the game it updates is gone: a new game, at a new address
     try {
       const done = await whileBusy(approveBtn, 'Publishing…', bar, () => request(`submissions/${id}/publish`, { method: 'POST', body }));
       markGone('submissions', rec.id);

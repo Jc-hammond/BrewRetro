@@ -29,6 +29,9 @@ SUBMISSION_ROM_MAX = 2 * 1024 * 1024
 SUBMISSION_COVER_MAX = 200 * 1024
 URL_MAX = 200
 EMAIL_MAX = 120
+# The optional "How to play" line (`controls`): one line, in submissions and in the catalog. Must
+# match CONTROLS_MAX in site/_worker.js and FIELD_LIMITS.controls in site/assets/js/contract.js.
+CONTROLS_MAX = 160
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 ID_RE = re.compile(r"^[a-z0-9]{6,12}-[0-9a-f]{8}$")
 SUBMISSIONS_PER_DAY = 10
@@ -84,6 +87,25 @@ SESSION_BODY_MAX = 1024
 PUBLISH_BODY_MAX = 1024
 # The free plan's daily function requests, as the worker's DAILY_REQUEST_LIMIT (the usage meter).
 DAILY_REQUEST_LIMIT = 100000
+
+# The public site's address, for the absolute links that link previews and search engines need
+# (og:url, og:image, canonical, the sitemap). Must match PUBLIC_ORIGIN in site/_worker.js and the
+# addresses written into the <head> of site/index.html, about.html, upload.html, game.html and
+# site/robots.txt; tests/test_pagemeta.py checks they agree.
+PUBLIC_ORIGIN = "https://playbrewretro.com"
+
+# ROMs, covers and cards are cached for a day (site/_headers) at addresses an update of the game
+# keeps, so links to them carry `?v=` and this many hex digits of the ROM's SHA-256. Must match
+# ASSET_VERSION_LENGTH in site/_worker.js, site/assets/js/catalog.js, site/play/session.js and
+# site/admin/library.js.
+ASSET_VERSION_LENGTH = 12
+
+
+def asset_version(game: object) -> str:
+    """`?v=<first 12 hex of the ROM's SHA-256>` for a catalog entry, or '' without one."""
+    rom = game.get("rom") if isinstance(game, dict) else None
+    sha = rom.get("sha256") if isinstance(rom, dict) else None
+    return f"?v={sha[:ASSET_VERSION_LENGTH]}" if isinstance(sha, str) and SHA256_RE.fullmatch(sha) else ""
 
 DAY_S = 86400
 _BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz"

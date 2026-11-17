@@ -213,3 +213,45 @@ anything else.
   the row scrolls sideways instead of widening the page.
 - `review.py` got `feedback`, `feedback-show <id>` and `feedback-done <id> --yes`, as reports have
   `reports`, `report` and `dismiss`.
+
+## 9. How to play, and new versions of live games
+
+Each game uses the buttons differently, and the only hint was the game's own title screen. And a
+creator could not ship a new build of a live game: the same title met a taken URL name, so the only
+route was remove and re-add, which loses the game's plays and likes (D1 keys them by slug).
+
+- **How to play** (`controls`): one optional plain line, at most 160 characters, under the
+  description on the upload form ("One line on the buttons, shown under the player"). It gets the
+  description's treatment on one line: hidden characters refused, blocked words rejected, crude
+  language and contact details flagged. It is shown under the handheld on the game page, quietly,
+  on touch screens too. Not in the player's own chrome: the start overlay is the Game Boy's
+  160x144 screen, which a 160-character line would cover, and the player is also the embed.
+  Existing games have none; nothing is shown then.
+- **No accounts.** Anyone may send a new version of any live game; the owner reviews it exactly
+  like a new game, and that review is the only gate. The upload's label step starts with "This is a
+  new version of a game already on Brew Retro"; ticked, it asks which game (the live catalog by
+  title) and sends its slug as `updates`. The server checks the slug is live; the usual checks all
+  hold (an identical ROM is still `duplicate`, a banned one stays banned).
+- **The record decides.** Publishing a record with `updates` is an update unless the body says
+  `asNew: true`, so no client can publish one as a new game by accident. An update takes
+  `{ updatedAt? }` and refuses `slug` and `addedAt` (it keeps both); a new game refuses `updatedAt`.
+  One commit replaces the ROM and cover in the game's folder and the entry in place (a new text
+  edit, `replace_entry`/`replaceEntry`), with `updatedAt` set, and deletes any old file the entry
+  pointed at under another name. A ROM already in the catalog means it landed: only the clean-up
+  runs. A game removed since is 404 `unknown_game` on `updates`, and the desk then offers Approve &
+  publish as a new game.
+- **The desk** marks an update everywhere: an Update chip on the queue card, a line under the byline
+  linking the live game, a "What changes" sheet (each differing field now and new, ROM size and
+  hash, both covers side by side), the kept address instead of the URL name, and **Publish
+  update** with its own dialog. `review.py approve` notices `updates` too (`--updated-at`,
+  `--as-new`) and prints what changes.
+- **Filling the form.** An update replaces every detail with what is sent, so picking the game
+  fills the form's empty fields from the live entry (a title still taken from the ROM counts as
+  empty); nothing typed is overwritten.
+- **Caching.** ROMs, covers and cards are cached for a day under names an update keeps, so a
+  returning player would get the old ROM. Every link to one now carries `?v=` and 12 hex digits of
+  the ROM's SHA-256; `games.json` is never cached, so the new address is seen at once and unchanged
+  games stay cached. Battery saves are keyed by the ROM's SHA-256, so a new build starts without the
+  old build's save (a new build's save layout may differ anyway).
+- **Public site.** "Updated <date>" in the game's details, `dateModified` in its JSON-LD, and the
+  sitemap's lastmod from `updatedAt` when there is one.

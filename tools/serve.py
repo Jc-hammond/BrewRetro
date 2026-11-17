@@ -14,24 +14,33 @@ in .local/stats.sqlite3 unless --pending-dir or --stats-db say otherwise.
 
 The admin page is at /admin/ (sign in with the admin token). With --admin-host it and its
 sign-in cookie work only for requests to that host name, as ADMIN_HOST does in production.
+
+What the worker and the build add to static files is made here on request, from the served
+folder (pagemeta.py, cards.py): the game page (/game.html and /game) with the game's own tags
+in its <head>, each game's link-preview card at /cards/<slug>.png, and /sitemap.xml.
 """
 
 import argparse
 import functools
+import json
 import os
+import re
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, List, Optional, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
+from cards import game_card_for
 from files import DEFAULT_PENDING_DIR, DEFAULT_SITE_DIR, STATS_DB_NAME, WORKER_PATH
 from localapi import DEFAULT_TOKEN, LocalApi, Request, Response
 from moderation import WordFilter
+from pagemeta import GAME_PAGE_FILE, GAME_PAGE_PATHS, SITEMAP, find_game, render_game_page, sitemap_xml
 from rules import ADMIN_TOKEN_ENV, ADMIN_TOKEN_MIN
 from statsdb import StatsStore
 
 HOST = "127.0.0.1"
 HIDDEN_STATIC = {"/_worker.js", "/_routes.json", "/_headers"}  # never served as static files, as in production
+CARD_PATH_RE = re.compile(r"^/cards/([a-z0-9-]+)\.png$")
 
 
 class PreviewHandler(SimpleHTTPRequestHandler):
@@ -86,6 +95,9 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             return self._handle_api()
         if self._is_hidden():
             return self.send_error(404)
+        made = self._made_here()
+        if made is not None:
+            return self._send(made)
         super().do_GET()
 
     def do_HEAD(self) -> None:
@@ -93,7 +105,44 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             return self._handle_api()
         if self._is_hidden():
             return self.send_error(404)
+        made = self._made_here()
+        if made is not None:
+            return self._send(made)
         super().do_HEAD()
+
+    def _games(self) -> list:
+        """The served folder's games.json games, or [] when it cannot be read."""
+        try:
+            with open(os.path.join(self.directory, "games.json"), encoding="utf-8") as f:
+                games = json.load(f).get("games")
+        except (OSError, ValueError, AttributeError):
+            return []
+        return games if isinstance(games, list) else []
+
+    def _made_here(self) -> Optional[Response]:
+        """The worker's game page, and the build's cards and sitemap, or None for a plain file."""
+        path = self._route_path()
+        if path in GAME_PAGE_PATHS:
+            try:
+                with open(os.path.join(self.directory, GAME_PAGE_FILE), encoding="utf-8") as f:
+                    template = f.read()
+            except OSError:
+                return None
+            slug = (parse_qs(urlsplit(self.path).query).get("g") or [""])[0]
+            page, known = render_game_page(template, self._games(), slug)
+            host = self.api.admin_host if self.api is not None else None
+            hostname = urlsplit("http://" + (self.headers.get("Host") or "")).hostname or ""
+            headers = {"X-Robots-Tag": "noindex"} if not known or (host is not None and hostname.lower() == host) else {}
+            return Response(200, page.encode("utf-8"), "text/html; charset=utf-8", headers)
+        if path == "/" + SITEMAP:
+            return Response(200, sitemap_xml(self._games()).encode("utf-8"), "application/xml")
+        card = CARD_PATH_RE.match(path)
+        if card:
+            game = find_game(self._games(), card.group(1))
+            if game is None:
+                return None  # the static handler's 404, as for any missing file
+            return Response(200, game_card_for(self.directory, game), "image/png")
+        return None
 
     def _api_only(self) -> None:
         if self._is_api():

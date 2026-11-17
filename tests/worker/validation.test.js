@@ -196,6 +196,25 @@ export default function register({
     W.validateMeta(goodMeta({ concept: 'x'.repeat(600), license: 'x'.repeat(40) }));
   });
 
+  test('validateMeta: controls ("How to play") is one optional line of up to 160 characters', () => {
+    eq(W.validateMeta(goodMeta({ controls: '  D-pad moves, A jumps.  ' })).controls, 'D-pad moves, A jumps.');
+    eq(W.validateMeta(goodMeta({ controls: 'x'.repeat(160) })).controls.length, 160);
+    for (const empty of ['', '   ', null, undefined]) assert(!('controls' in W.validateMeta(goodMeta({ controls: empty }))), String(empty));
+    metaFails({ controls: 'x'.repeat(161) }, 'controls');
+    metaFails({ controls: 'One line\nnot two' }, 'controls');
+    metaFails({ controls: 'Tab\there' }, 'controls');
+    metaFails({ controls: 7 }, 'controls');
+    metaFails({ controls: 'zero\u200bwidth' }, 'controls');
+    eq(Object.keys(W.validateMeta(goodMeta({ controls: 'A jumps.' }))).slice(0, 3), ['title', 'description', 'controls'], 'after the description');
+  });
+
+  test('validateMeta: updates is a well-formed URL name, checked first', () => {
+    eq(W.validateMeta(goodMeta({ updates: 'old-game' })).updates, 'old-game');
+    for (const empty of ['', null, undefined]) assert(!('updates' in W.validateMeta(goodMeta({ updates: empty }))), String(empty));
+    for (const bad of ['Old Game', 'x'.repeat(49), ['old-game'], 5, true, 'a--b']) metaFails({ updates: bad }, 'updates');
+    metaFails({ updates: 'Bad Shape', title: '' }, 'updates');
+  });
+
   test('validateMeta: verifiedOnChromatic must be boolean', () => {
     metaFails({ verifiedOnChromatic: 'true' }, 'verifiedOnChromatic');
     metaFails({ verifiedOnChromatic: 1 }, 'verifiedOnChromatic');

@@ -46,6 +46,7 @@ export const MAX_TAGS = 3;
 export const FIELD_LIMITS = {
   title: 60,
   description: 280,
+  controls: 160, // "How to play", one line (CONTROLS_MAX in site/_worker.js and tools/rules.py)
   creatorName: 40,
   creatorUrl: 200,
   sourceUrl: 200,
@@ -82,6 +83,14 @@ export const FEEDBACK_KINDS = ['bug', 'feature', 'game', 'other'];
 export const FEEDBACK_DETAILS_MAX = 2000;
 export const FEEDBACK_PAGE_MAX = 300;
 export const FEEDBACK_AGENT_MAX = 400;
+
+/**
+ * ROMs and covers are cached for a day (site/_headers) at addresses an update of the game keeps,
+ * so their URLs carry `?v=` and this many hex digits of the ROM's SHA-256 (a new build, a new
+ * address). Must match ASSET_VERSION_LENGTH in site/_worker.js and tools/rules.py, and
+ * site/play/session.js.
+ */
+export const ASSET_VERSION_LENGTH = 12;
 
 /** ROM and cover rules for submissions. */
 export const MIN_ROM_BYTES = 32 * 1024;

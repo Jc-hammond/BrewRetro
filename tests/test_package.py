@@ -11,8 +11,11 @@ import zipfile
 from helpers import REAL_SITE, ROOT, TempDirTestCase, make_entry, make_png, make_rom, read_bytes, run_cli, write_site
 
 import files
+import cards
 import package
+import pagemeta
 import validate
+from pngutil import decode_png, png_size
 
 
 class PackageTests(TempDirTestCase):
@@ -39,11 +42,12 @@ class PackageTests(TempDirTestCase):
         with zipfile.ZipFile(self.out) as z:
             names = z.namelist()
             self.assertEqual(names, sorted(names))
-            self.assertEqual(names, ["_worker.js", "assets/js/app.js", "games.json",
-                                     "games/one-game/cover.png", "games/one-game/one-game.gbc", "index.html"])
+            self.assertEqual(names, ["_worker.js", "assets/js/app.js", "cards/one-game.png", "games.json",
+                                     "games/one-game/cover.png", "games/one-game/one-game.gbc", "index.html",
+                                     "sitemap.xml"])
             self.assertEqual(z.read("_worker.js"), b"export default {};")
             self.assertEqual(z.read("games.json"), read_bytes(os.path.join(self.site, "games.json")))
-        self.assertIn("6 files", out)
+        self.assertIn("8 files", out)
         self.assertIn("KB", out)
         self.assertIn("_worker.js", out)
 
@@ -132,6 +136,37 @@ class PackageTests(TempDirTestCase):
             self.assertTrue(os.path.isfile(os.path.join(dist, name)), name)
         self.assertEqual(read_bytes(os.path.join(dist, "_headers")), read_bytes(os.path.join(self.site, "_headers")))
 
+    def test_each_game_gets_a_card_and_a_sitemap_line(self):
+        rom = make_rom(seed=3002)
+        write_site(self.site, [(make_entry("one-game", make_rom(seed=3000), addedAt="2026-11-02"), make_rom(seed=3000),
+                                make_png(colour=(200, 30, 30))),
+                               (make_entry("two-game", rom, addedAt="2026-11-05"), rom, make_png(colour=(20, 160, 60)))])
+        dist = self.path("dist")
+        self.assertEqual(self.build(dist)[0], 0)
+        self.assertEqual(sorted(os.listdir(os.path.join(dist, "cards"))), ["one-game.png", "two-game.png"])
+        for slug, colour in (("one-game", (200, 30, 30)), ("two-game", (20, 160, 60))):
+            data = read_bytes(os.path.join(dist, "cards", f"{slug}.png"))
+            self.assertEqual(png_size(data), (cards.CARD_WIDTH, cards.CARD_HEIGHT))
+            self.assertEqual(data, cards.game_card(make_png(colour=colour), slug))
+            width, _, px = decode_png(data)
+            at = (300 * width + 300) * 4  # inside the label, where the cover is drawn 3x
+            self.assertEqual(tuple(px[at:at + 3]), colour)
+        sitemap = read_bytes(os.path.join(dist, "sitemap.xml")).decode("utf-8")
+        self.assertIn("<loc>https://playbrewretro.com/game.html?g=two-game</loc><lastmod>2026-11-05</lastmod>", sitemap)
+        self.assertIn("<loc>https://playbrewretro.com/</loc><lastmod>2026-11-05</lastmod>", sitemap)
+        self.assertEqual(sitemap, pagemeta.sitemap_xml(json.loads(read_bytes(os.path.join(self.site, "games.json")))["games"]))
+
+    def test_refuses_files_that_the_build_makes(self):
+        for rel in ("sitemap.xml", "cards/one-game.png", "cards/other.png"):
+            with self.subTest(rel=rel):
+                p = self.write("site/" + rel, b"stale")
+                code, _, err = self.pack()
+                self.assertEqual(code, 1)
+                self.assertIn("made at build time", err)
+                self.assertFalse(os.path.exists(self.out))
+                os.remove(p)
+        self.assertEqual(self.pack()[0], 0)
+
     def test_dev_folders_are_left_out(self):
         self.write("site/assets/js/dev/upload-stub.js", b"// test helper")
         self.write("site/dev/notes.txt", b"local only")
@@ -217,14 +252,24 @@ class RoutesFileTests(unittest.TestCase):
         self.assertEqual(sorted(names), ["bans", "feedback", "games", "overview", "reports", "session", "submissions"])
         paths = literals | {f"/api/admin/{n}" for n in names} | {
             "/api/admin/submissions/abcdef-12345678/publish", "/api/admin/games/star-hopper", "/api/nope",
-            "/admin", "/admin/", "/admin/index.html", "/admin/admin.js", "/_worker.js", "/_worker.js/x"}
+            "/admin", "/admin/", "/admin/index.html", "/admin/admin.js", "/_worker.js", "/_worker.js/x",
+            "/game.html", "/game"}
         for path in paths:
             self.assertTrue(self.covered(path), path)
 
     def test_static_files_do_not_run_the_worker(self):
-        for path in ("/", "/index.html", "/game.html", "/games.json", "/games/meteor-mayhem/meteor-mayhem.gbc",
-                     "/play/index.html", "/vendor/binjgb/binjgb.wasm", "/assets/css/site.css", "/apix", "/administrator"):
+        for path in ("/", "/index.html", "/about.html", "/about", "/games.json", "/games/meteor-mayhem/meteor-mayhem.gbc",
+                     "/play/index.html", "/play/", "/vendor/binjgb/binjgb.wasm", "/assets/css/site.css", "/apix",
+                     "/administrator", "/games", "/game/", "/game.htm", "/sitemap.xml", "/robots.txt",
+                     "/cards/meteor-mayhem.png", "/assets/img/card.png"):
             self.assertFalse(self.covered(path), path)
+
+    def test_the_worker_answers_the_game_page_paths_it_is_sent(self):
+        block = re.search(r"const GAME_PAGE_PATHS = new Set\(\[(.*?)\]\);", self.worker).group(1)
+        self.assertEqual(sorted(re.findall(r"'([^']+)'", block)), ["/game", "/game.html"])
+        self.assertEqual(sorted(pagemeta.GAME_PAGE_PATHS), ["/game", "/game.html"])
+        for path in pagemeta.GAME_PAGE_PATHS:
+            self.assertTrue(self.covered(path), path)
 
     def test_headers_file_caches_roms_covers_and_the_emulator_for_a_day(self):
         with open(os.path.join(REAL_SITE, "_headers"), encoding="utf-8") as f:
@@ -237,7 +282,9 @@ class RoutesFileTests(unittest.TestCase):
             else:
                 rules[current].append(line.strip())
         self.assertEqual(rules, {"/games/*": ["Cache-Control: public, max-age=86400"],
-                                 "/vendor/*": ["Cache-Control: public, max-age=86400"]})
+                                 "/cards/*": ["Cache-Control: public, max-age=86400"],
+                                 "/vendor/*": ["Cache-Control: public, max-age=86400"],
+                                 "https://admin.playbrewretro.com/*": ["X-Robots-Tag: noindex"]})
         self.assertFalse(pages_rule_matches("/games/*", "/games.json"), "the catalog keeps the defaults")
 
 

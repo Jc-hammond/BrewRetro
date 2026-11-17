@@ -1,5 +1,6 @@
-// The queue: every waiting game as a cartridge on a shelf, oldest first, with when it was sent and
-// how many flags it has (nothing when none); the rest is on the desk. A card opens the review desk; so does "#review",
+// The queue: every waiting game as a cartridge on a shelf, oldest first, with when it was sent,
+// how many flags it has (nothing when none) and an Update mark for a new version of a live game;
+// the rest is on the desk. A card opens the review desk; so does "#review",
 // which goes straight to the oldest.
 import { el } from '../assets/js/dom.js';
 import { coverUrl, request } from './api.js';
@@ -25,6 +26,7 @@ function card(s, i) {
     cartridge({ title: s.title, creator: s.creatorName, cover: coverUrl(s.id) }, { tag: 'a', href, eager: i < 4 }),
     el('p', { class: 'shelf-meta' },
       el('span', { class: 'shelf-facts' }, timeAgo(s.receivedAt, 'Sent')),
+      s.updates ? el('span', { class: 'update-chip', title: `A new version of ${s.updates}` }, 'Update') : null,
       flagCount(s.flags)));
 }
 

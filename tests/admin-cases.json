@@ -1,5 +1,5 @@
 {
-  "about": "Shared admin cases. tests/worker/publish.test.js runs them against site/_worker.js (publishing through a fake GitHub) and tests/test_publish.py against tools/add_game.py (as review.py approve uses it) and the local API, so the copies cannot drift. Expected values were made by the Python tools. ROMs are built from their spec the same way on both sides (tests/worker/harness.js makeRom): zero bytes, the Nintendo logo, the title at 0x134, the CGB flag, the size code, the header checksum, and the seed as 4 little-endian bytes at 0x150; sha256 proves both built the same bytes. removals are games taken out of a catalog: tests/worker/remove.test.js runs them through the worker's DELETE /api/admin/games/<slug> and tests/test_remove.py through tools/catalog.py remove_entry (as remove_game.py uses it) and the local API. Catalogs and catalogAfter are lists of lines, joined with \\n. The session vector is a sign-in cookie value for that token and expiry.",
+  "about": "Shared admin cases. tests/worker/publish.test.js runs them against site/_worker.js (publishing through a fake GitHub) and tests/test_publish.py against tools/add_game.py (as review.py approve uses it) and the local API, so the copies cannot drift. Expected values were made by the Python tools. ROMs are built from their spec the same way on both sides (tests/worker/harness.js makeRom): zero bytes, the Nintendo logo, the title at 0x134, the CGB flag, the size code, the header checksum, and the seed as 4 little-endian bytes at 0x150; sha256 proves both built the same bytes. removals are games taken out of a catalog: tests/worker/remove.test.js runs them through the worker's DELETE /api/admin/games/<slug> and tests/test_remove.py through tools/catalog.py remove_entry (as remove_game.py uses it) and the local API. Catalogs and catalogAfter are lists of lines, joined with \\n. The session vector is a sign-in cookie value for that token and expiry. updates are new versions of live games (records that `updates` a slug): tests/worker/update.test.js runs them through the worker's publish route, which replaces that game's ROM, cover (updateCover, a different PNG) and entry in one commit, and tests/test_publish.py through tools/add_game.py plan_update (as review.py approve uses it) and the local API.",
   "session": {
     "token": "test-admin-token-0123456789",
     "expiryMs": 1763676600000,
@@ -703,6 +703,109 @@
       }
     },
     {
+      "name": "a how-to-play line",
+      "catalog": "one",
+      "rom": "cafe",
+      "body": {
+        "addedAt": "2026-11-15"
+      },
+      "record": {
+        "id": "mh1a2b3c-0000abab",
+        "receivedAt": "2026-11-15T20:00:00.000Z",
+        "title": "Moon Hop",
+        "description": "Hop across the moon.",
+        "controls": "D-pad moves, A jumps, B runs. Start pauses.",
+        "creator": {
+          "name": "Ada"
+        },
+        "tags": [
+          "platformer"
+        ],
+        "verifiedOnChromatic": false,
+        "contactEmail": "private-person@example.com",
+        "rom": {
+          "sizeBytes": 32768,
+          "sha256": "d9a945a7aa1144845fa74c46fb2985517c6f359ed546a2763371113daafbf7b0",
+          "cgb": "only",
+          "headerTitle": "CAFE"
+        },
+        "cover": {
+          "sizeBytes": 495
+        }
+      },
+      "expect": {
+        "slug": "moon-hop",
+        "entry": {
+          "slug": "moon-hop",
+          "title": "Moon Hop",
+          "description": "Hop across the moon.",
+          "controls": "D-pad moves, A jumps, B runs. Start pauses.",
+          "creator": {
+            "name": "Ada"
+          },
+          "tags": [
+            "platformer"
+          ],
+          "addedAt": "2026-11-15",
+          "rom": {
+            "path": "games/moon-hop/moon-hop.gbc",
+            "sizeBytes": 32768,
+            "sha256": "d9a945a7aa1144845fa74c46fb2985517c6f359ed546a2763371113daafbf7b0",
+            "cgb": "only"
+          },
+          "cover": "games/moon-hop/cover.png",
+          "verifiedOnChromatic": false
+        },
+        "files": [
+          "site/games/moon-hop/moon-hop.gbc",
+          "site/games/moon-hop/cover.png",
+          "site/games.json"
+        ],
+        "catalogAfter": [
+          "{",
+          "  \"version\": 1,",
+          "  \"games\": [",
+          "    {",
+          "      \"slug\": \"moon-hop\",",
+          "      \"title\": \"Moon Hop\",",
+          "      \"description\": \"Hop across the moon.\",",
+          "      \"controls\": \"D-pad moves, A jumps, B runs. Start pauses.\",",
+          "      \"creator\": { \"name\": \"Ada\" },",
+          "      \"tags\": [\"platformer\"],",
+          "      \"addedAt\": \"2026-11-15\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/moon-hop/moon-hop.gbc\",",
+          "        \"sizeBytes\": 32768,",
+          "        \"sha256\": \"d9a945a7aa1144845fa74c46fb2985517c6f359ed546a2763371113daafbf7b0\",",
+          "        \"cgb\": \"only\"",
+          "      },",
+          "      \"cover\": \"games/moon-hop/cover.png\",",
+          "      \"verifiedOnChromatic\": false",
+          "    },",
+          "    {",
+          "      \"slug\": \"old-game\",",
+          "      \"title\": \"Old Game\",",
+          "      \"description\": \"Already on the shelf.\",",
+          "      \"creator\": { \"name\": \"Shelf Keeper\", \"url\": \"https://example.com/keeper\" },",
+          "      \"tags\": [\"puzzle\"],",
+          "      \"addedAt\": \"2026-11-01\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/old-game/old-game.gbc\",",
+          "        \"sizeBytes\": 32768,",
+          "        \"sha256\": \"24e9330a818f9d26711f9ff9e0580800fc1eea9127cbccb38cd8536f74c9645c\",",
+          "        \"cgb\": \"only\"",
+          "      },",
+          "      \"cover\": \"games/old-game/cover.png\",",
+          "      \"license\": \"MIT\",",
+          "      \"verifiedOnChromatic\": false",
+          "    }",
+          "  ]",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
       "name": "the title's slug is taken",
       "catalog": "one",
       "rom": "other",
@@ -1036,6 +1139,274 @@
         "status": 400,
         "code": "invalid_field",
         "field": "slug"
+      }
+    }
+  ],
+  "updateCover": "iVBORw0KGgoAAAANSUhEUgAAAKAAAACQCAIAAAAA1/fXAAAEGUlEQVR42u2ZWU5VURBF3xAURUXFLoo6DAUbsEUFFbABG7ABO9QJOCUn5Eis3PfywhepU6Ru6tRZyfoi+2yqav3c5A0uXvgNiRlwgvSCfwl//63sw68/D4Rh0pYvxbs/2jx+90dwesHnfwqqB13Sli/Fuz/aPH73RzCCEVy54F1B92B3TGm+FO/+aPP43R/BCEZw5YJ/CLoHP8aU5kvx7o82j9/9EZxe8LnvwvBP+zNM2vKlePdHm8fv/ghuQzBkZXDp3DdIDIIRDJUL/ipoPruHSRul/a3l/e6J4PSCz34RVA+6pI3S/tbyfvdEMIIRXLngHUH3YMdMaX9reb97IhjBCK5c8Lage7BtprS/tbzfPRGcXvCZz4Lm56dh0kZpf2t5v3siuA3BkBUR/AkSg2AEQ+WCPxpQfaabmvvpb2dfBKcXPP3BgGogU3M//e3si2AEI7hywVsGdANtmfHub2dfBCMYwZUL3jSgG2jTjHd/O/sOZqY3DWgGsjX309/OvoOZ0+8NaH6usjX309/OvghGMNSMCH4HiUFwfsFvITEjwarP9D3PvPOltDaPPo/g9IJPvRFUD7pkP/lSWptHn0cwghFcueANQfdgY4x3vpTW5tHnEZxf8Lqge7A+xjtfSmvz6PMIRjCC6xZ88rWg+rmqS/aTL6W1efR5BLchGLIigl9BYhCcX/BLSIxRsOoz/QBjlfZHy8e5J4LTC556YUA1kKnZ1h8tH+eeCEYwgisXvGZAN9CamdL+aPk49xxcnlozoBnI1mzrj5aPc08RvGpAN9CqmdL+aPk490QwghFct+ATKwY0P1fZmm390fJx7olgBEPNiODnkBgE5xf8DBIzEqz6TD/Av4nW386+CE4v+PhTQfWgS9qI1t/OvghGMIIrF7ws6B4sm4nW386+CM4veEnQPVgyE62/nX0RjGAE1y342BNB9XNVl7QRrb+dfRHchmDIigh+DIlBcH7BjyAxRsGqz/Qe897Uuy+C0wueXDSgGqjHvDf17ju4MrloQDNQn3lv6t1XBD80oBuov7w39e6LYAQjuHLBDwzoBuov7029+yIYwQiuW/DR+wY0P1f1mfem3n0RnF/wPUgMghEMlQu+C4kZCVZ9ph/g30Trb2dfBKcXfOSOoHrQJW1E629nXwTnF7wg6B4smInW386+CEYwgisXPC/oHsybidbfzr4IRjCC6xY8cVtQ/VzVJW1E629nXwTnF3wLEoNgBEPVgq9O3ITEjARrPrv3PivNl+LdH20ev/sjOL3gwzcE1YMuacuX4t0fbR6/+yM4v+A5QfdgbkxpvhTv/mjz+N0fwQhGcOWCZwXdg9kxpflSvPujzeN3fwQjGMF1Cz50XdD8/DRM2vKlePdHm8fv/gjOL/gaJAbByfkPEj1TX3oSBYgAAAAASUVORK5CYII=",
+  "updates": [
+    {
+      "name": "a new version of the last game: new title, tags and how-to-play line, the license dropped",
+      "catalog": "two",
+      "rom": "robot",
+      "body": {
+        "updatedAt": "2026-11-16"
+      },
+      "record": {
+        "id": "mh1a2b3c-0000a1a1",
+        "receivedAt": "2026-11-15T20:00:00.000Z",
+        "updates": "old-game",
+        "title": "Old Game DX",
+        "description": "Already on the shelf.\nNow with a second world.",
+        "controls": "D-pad moves, A picks up, B drops. Select swaps worlds.",
+        "creator": {
+          "name": "Shelf Keeper",
+          "url": "https://example.com/keeper"
+        },
+        "tags": [
+          "puzzle",
+          "adventure"
+        ],
+        "verifiedOnChromatic": false,
+        "contactEmail": "private-person@example.com",
+        "rom": {
+          "sizeBytes": 131072,
+          "sha256": "94043459a2305d5f7b8afdd67448a5a7de3d98c37d3024803945b217fa234ed3",
+          "cgb": "only",
+          "headerTitle": "ROBOT"
+        },
+        "cover": {
+          "sizeBytes": 1106
+        }
+      },
+      "expect": {
+        "slug": "old-game",
+        "entry": {
+          "slug": "old-game",
+          "title": "Old Game DX",
+          "description": "Already on the shelf.\nNow with a second world.",
+          "controls": "D-pad moves, A picks up, B drops. Select swaps worlds.",
+          "creator": {
+            "name": "Shelf Keeper",
+            "url": "https://example.com/keeper"
+          },
+          "tags": [
+            "puzzle",
+            "adventure"
+          ],
+          "addedAt": "2026-11-01",
+          "updatedAt": "2026-11-16",
+          "rom": {
+            "path": "games/old-game/old-game.gbc",
+            "sizeBytes": 131072,
+            "sha256": "94043459a2305d5f7b8afdd67448a5a7de3d98c37d3024803945b217fa234ed3",
+            "cgb": "only"
+          },
+          "cover": "games/old-game/cover.png",
+          "verifiedOnChromatic": false
+        },
+        "files": [
+          "site/games/old-game/old-game.gbc",
+          "site/games/old-game/cover.png",
+          "site/games.json"
+        ],
+        "catalogAfter": [
+          "{",
+          "  \"version\": 1,",
+          "  \"games\": [",
+          "    {",
+          "      \"slug\": \"star-hopper\",",
+          "      \"title\": \"Star Hopper\",",
+          "      \"description\": \"Hop between \\\"asteroids\\\".\\nCollect every star — fast!\",",
+          "      \"creator\": { \"name\": \"Ada Example\", \"url\": \"https://example.com/ada\" },",
+          "      \"tags\": [\"arcade\", \"platformer\"],",
+          "      \"addedAt\": \"2026-11-14\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/star-hopper/star-hopper.gbc\",",
+          "        \"sizeBytes\": 65536,",
+          "        \"sha256\": \"d5d36e5ee431691e0510c4f3ff332cca6f802c5285fb78fa11e589230f205ff2\",",
+          "        \"cgb\": \"enhanced\"",
+          "      },",
+          "      \"cover\": \"games/star-hopper/cover.png\",",
+          "      \"sourceUrl\": \"https://example.com/src\",",
+          "      \"license\": \"MIT\",",
+          "      \"verifiedOnChromatic\": true,",
+          "      \"concept\": \"A longer idea, with \\\\ a backslash.\"",
+          "    },",
+          "    {",
+          "      \"slug\": \"old-game\",",
+          "      \"title\": \"Old Game DX\",",
+          "      \"description\": \"Already on the shelf.\\nNow with a second world.\",",
+          "      \"controls\": \"D-pad moves, A picks up, B drops. Select swaps worlds.\",",
+          "      \"creator\": { \"name\": \"Shelf Keeper\", \"url\": \"https://example.com/keeper\" },",
+          "      \"tags\": [\"puzzle\", \"adventure\"],",
+          "      \"addedAt\": \"2026-11-01\",",
+          "      \"updatedAt\": \"2026-11-16\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/old-game/old-game.gbc\",",
+          "        \"sizeBytes\": 131072,",
+          "        \"sha256\": \"94043459a2305d5f7b8afdd67448a5a7de3d98c37d3024803945b217fa234ed3\",",
+          "        \"cgb\": \"only\"",
+          "      },",
+          "      \"cover\": \"games/old-game/cover.png\",",
+          "      \"verifiedOnChromatic\": false",
+          "    }",
+          "  ]",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a new version of the first game, every optional field kept",
+      "catalog": "two",
+      "rom": "other",
+      "body": {
+        "updatedAt": "2026-11-14"
+      },
+      "record": {
+        "id": "mh1a2b3c-0000a2a2",
+        "receivedAt": "2026-11-15T20:00:00.000Z",
+        "updates": "star-hopper",
+        "title": "Star Hopper",
+        "description": "Hop between \"asteroids\".\nCollect every star — fast!",
+        "creator": {
+          "name": "Ada Example",
+          "url": "https://example.com/ada"
+        },
+        "tags": [
+          "arcade",
+          "platformer"
+        ],
+        "sourceUrl": "https://example.com/src",
+        "license": "MIT",
+        "concept": "A longer idea, with \\ a backslash.",
+        "verifiedOnChromatic": true,
+        "contactEmail": "private-person@example.com",
+        "rom": {
+          "sizeBytes": 32768,
+          "sha256": "b3f8697860e40dcd18c7d66da569186f2d99520e4b5564a669753e947821e664",
+          "cgb": "enhanced",
+          "headerTitle": "OTHER"
+        },
+        "cover": {
+          "sizeBytes": 1106
+        }
+      },
+      "expect": {
+        "slug": "star-hopper",
+        "entry": {
+          "slug": "star-hopper",
+          "title": "Star Hopper",
+          "description": "Hop between \"asteroids\".\nCollect every star — fast!",
+          "creator": {
+            "name": "Ada Example",
+            "url": "https://example.com/ada"
+          },
+          "tags": [
+            "arcade",
+            "platformer"
+          ],
+          "addedAt": "2026-11-14",
+          "updatedAt": "2026-11-14",
+          "rom": {
+            "path": "games/star-hopper/star-hopper.gbc",
+            "sizeBytes": 32768,
+            "sha256": "b3f8697860e40dcd18c7d66da569186f2d99520e4b5564a669753e947821e664",
+            "cgb": "enhanced"
+          },
+          "cover": "games/star-hopper/cover.png",
+          "sourceUrl": "https://example.com/src",
+          "license": "MIT",
+          "verifiedOnChromatic": true,
+          "concept": "A longer idea, with \\ a backslash."
+        },
+        "files": [
+          "site/games/star-hopper/star-hopper.gbc",
+          "site/games/star-hopper/cover.png",
+          "site/games.json"
+        ],
+        "catalogAfter": [
+          "{",
+          "  \"version\": 1,",
+          "  \"games\": [",
+          "    {",
+          "      \"slug\": \"star-hopper\",",
+          "      \"title\": \"Star Hopper\",",
+          "      \"description\": \"Hop between \\\"asteroids\\\".\\nCollect every star — fast!\",",
+          "      \"creator\": { \"name\": \"Ada Example\", \"url\": \"https://example.com/ada\" },",
+          "      \"tags\": [\"arcade\", \"platformer\"],",
+          "      \"addedAt\": \"2026-11-14\",",
+          "      \"updatedAt\": \"2026-11-14\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/star-hopper/star-hopper.gbc\",",
+          "        \"sizeBytes\": 32768,",
+          "        \"sha256\": \"b3f8697860e40dcd18c7d66da569186f2d99520e4b5564a669753e947821e664\",",
+          "        \"cgb\": \"enhanced\"",
+          "      },",
+          "      \"cover\": \"games/star-hopper/cover.png\",",
+          "      \"sourceUrl\": \"https://example.com/src\",",
+          "      \"license\": \"MIT\",",
+          "      \"verifiedOnChromatic\": true,",
+          "      \"concept\": \"A longer idea, with \\\\ a backslash.\"",
+          "    },",
+          "    {",
+          "      \"slug\": \"old-game\",",
+          "      \"title\": \"Old Game\",",
+          "      \"description\": \"Already on the shelf.\",",
+          "      \"creator\": { \"name\": \"Shelf Keeper\", \"url\": \"https://example.com/keeper\" },",
+          "      \"tags\": [\"puzzle\"],",
+          "      \"addedAt\": \"2026-11-01\",",
+          "      \"rom\": {",
+          "        \"path\": \"games/old-game/old-game.gbc\",",
+          "        \"sizeBytes\": 32768,",
+          "        \"sha256\": \"24e9330a818f9d26711f9ff9e0580800fc1eea9127cbccb38cd8536f74c9645c\",",
+          "        \"cgb\": \"only\"",
+          "      },",
+          "      \"cover\": \"games/old-game/cover.png\",",
+          "      \"license\": \"MIT\",",
+          "      \"verifiedOnChromatic\": false",
+          "    }",
+          "  ]",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "the game it updates has been removed",
+      "catalog": "one",
+      "rom": "other",
+      "body": {
+        "updatedAt": "2026-11-16"
+      },
+      "record": {
+        "id": "mh1a2b3c-0000a3a3",
+        "receivedAt": "2026-11-15T20:00:00.000Z",
+        "updates": "star-hopper",
+        "title": "Star Hopper",
+        "description": "Gone.",
+        "creator": {
+          "name": "Ada"
+        },
+        "tags": [
+          "arcade"
+        ],
+        "verifiedOnChromatic": false,
+        "contactEmail": "private-person@example.com",
+        "rom": {
+          "sizeBytes": 32768,
+          "sha256": "b3f8697860e40dcd18c7d66da569186f2d99520e4b5564a669753e947821e664",
+          "cgb": "enhanced",
+          "headerTitle": "OTHER"
+        },
+        "cover": {
+          "sizeBytes": 1106
+        }
+      },
+      "error": {
+        "status": 404,
+        "code": "unknown_game",
+        "field": "updates"
       }
     }
   ]

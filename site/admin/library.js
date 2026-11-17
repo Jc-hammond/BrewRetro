@@ -2,7 +2,7 @@
 // the title and cover of a reported or banned game. It is the deployed copy, so it can lag a
 // publish or a removal by a minute or two; the server re-checks slugs when publishing, and games
 // removed from this page are left out here for a while (below) so they don't seem to come back.
-import { SLUG_RE } from '../assets/js/contract.js';
+import { ASSET_VERSION_LENGTH, SLUG_RE } from '../assets/js/contract.js';
 import { session as tabStorage } from '../assets/js/storage.js';
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
@@ -41,8 +41,10 @@ export function markPublished(slug) {
 let pending = null;
 
 /**
- * Resolves to { bySlug: Map, bySha: Map, ok } of { slug, title, creator, cover, verified }, newest
- * first as the catalog lists them; empty maps and ok: false if it can't load.
+ * Resolves to { bySlug: Map, bySha: Map, ok } of { slug, title, creator, cover, verified, entry },
+ * newest first as the catalog lists them; empty maps and ok: false if it can't load. `cover`
+ * carries the ROM's version (`?v=`), as the public pages link it, so an update's new cover shows;
+ * `entry` is the catalog entry itself, for the desk's comparison of an update (text only).
  */
 export function loadLibrary() {
   if (!pending) {
@@ -54,15 +56,17 @@ export function loadLibrary() {
         const bySha = new Map();
         for (const g of Array.isArray(data && data.games) ? data.games : []) {
           if (!g || typeof g.slug !== 'string' || !SLUG_RE.test(g.slug) || removed[g.slug]) continue;
+          const sha = g.rom && typeof g.rom.sha256 === 'string' ? g.rom.sha256.toLowerCase() : '';
+          const version = SHA256_RE.test(sha) ? `?v=${sha.slice(0, ASSET_VERSION_LENGTH)}` : '';
           const game = {
             slug: g.slug,
             title: typeof g.title === 'string' ? g.title : g.slug,
             creator: g.creator && typeof g.creator.name === 'string' ? g.creator.name : '',
-            cover: typeof g.cover === 'string' && COVER_RE.test(g.cover) ? `../${g.cover}` : null,
+            cover: typeof g.cover === 'string' && COVER_RE.test(g.cover) ? `../${g.cover}${version}` : null,
             verified: g.verifiedOnChromatic === true,
+            entry: g,
           };
           bySlug.set(game.slug, game);
-          const sha = g.rom && typeof g.rom.sha256 === 'string' ? g.rom.sha256.toLowerCase() : '';
           if (SHA256_RE.test(sha)) bySha.set(sha, game);
         }
         return { bySlug, bySha, ok: true };

@@ -6,7 +6,9 @@
     python3 tools/package.py --output /tmp/site.zip --site-dir path/to/site
 
 Both forms hold the same files at their root (index.html, games.json, and the Cloudflare files
-_worker.js, _routes.json and _headers, which only work there). The zip
+_worker.js, _routes.json and _headers, which only work there), plus the files made here from the
+catalog: a link-preview card for each game, cards/<slug>.png (tools/cards.py), and sitemap.xml
+(tools/pagemeta.py). The zip
 is written in sorted order with fixed timestamps, so the same site always gives the same zip;
 the folder must not exist yet, or must be empty. Skipped: .DS_Store files, and
 __pycache__ and dev/ folders (dev/ holds browser test helpers that tools/serve.py serves locally
@@ -16,13 +18,16 @@ under the site folder looks like local data, a pending submission or a secret (.
 """
 
 import argparse
+import json
 import os
 import shutil
 import sys
 import zipfile
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Union
 
+from cards import card_path, game_card_for
 from files import DEFAULT_SITE_DIR, DEFAULT_ZIP, atomic_output, is_same_or_inside
+from pagemeta import SITEMAP, sitemap_xml
 from validate import format_report, validate_catalog
 
 SKIP_FILES = {".DS_Store"}
@@ -35,6 +40,11 @@ ROOT_FILES = (WORKER, "_routes.json", "_headers")
 DATABASE_SUFFIXES = (".sqlite3", ".sqlite", ".db")
 DATABASE_SIDE_FILES = ("-journal", "-wal", "-shm")
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
+# The folder the generated cards go in; nothing under site/ may use it.
+CARDS_DIR = "cards/"
+
+# A file to deploy: (its name in the output, then a path to copy or the bytes made here).
+Entry = Tuple[str, Union[str, bytes]]
 
 
 class PackageError(Exception):
@@ -105,33 +115,55 @@ def collect(site_dir: str) -> List[Tuple[str, str]]:
     return out
 
 
-def write_zip(files: List[Tuple[str, str]], output: str) -> int:
+def generated(site_dir: str) -> List[Tuple[str, bytes]]:
+    """The files made from the catalog (already validated): each game's link-preview card and
+    the sitemap. Made on every build, so a game published from the admin page (a commit, which
+    starts a build) gets its card and its sitemap line with no extra step."""
+    with open(os.path.join(site_dir, "games.json"), encoding="utf-8") as f:
+        games = json.load(f)["games"]
+    out = [(card_path(g["slug"]), game_card_for(site_dir, g)) for g in games]
+    out.append((SITEMAP, sitemap_xml(games).encode("utf-8")))
+    return out
+
+
+def entry_bytes(source: Union[str, bytes]) -> bytes:
+    if isinstance(source, bytes):
+        return source
+    with open(source, "rb") as f:
+        return f.read()
+
+
+def write_zip(files: List[Entry], output: str) -> int:
     with atomic_output(output, mode=0o644) as tmp:
         with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-            for name, full in files:
+            for name, source in files:
                 info = zipfile.ZipInfo(name, date_time=ZIP_TIME)
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.external_attr = 0o644 << 16
-                with open(full, "rb") as f:
-                    z.writestr(info, f.read())
+                z.writestr(info, entry_bytes(source))
     return os.path.getsize(output)
 
 
-def write_dir(files: List[Tuple[str, str]], out_dir: str) -> int:
-    """Copy the files into out_dir, which must be missing or empty. Returns the bytes written."""
+def write_dir(files: List[Entry], out_dir: str) -> int:
+    """Write the files into out_dir, which must be missing or empty. Returns the bytes written."""
     if os.path.exists(out_dir) and (not os.path.isdir(out_dir) or os.listdir(out_dir)):
         raise PackageError(f"{out_dir} already exists and is not an empty folder; remove it first.")
     total = 0
-    for name, full in files:
+    for name, source in files:
         target = os.path.join(out_dir, *name.split("/"))
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        shutil.copyfile(full, target)
+        if isinstance(source, bytes):
+            with open(target, "wb") as f:
+                f.write(source)
+        else:
+            shutil.copyfile(source, target)
         total += os.path.getsize(target)
     return total
 
 
-def checked_files(site_dir: str, output: str) -> List[Tuple[str, str]]:
-    """Validate the site and list what to deploy. output is where the result will be written."""
+def checked_files(site_dir: str, output: str) -> List[Entry]:
+    """Validate the site and list what to deploy, the generated files included, sorted by name.
+    output is where the result will be written."""
     if not os.path.isdir(site_dir):
         raise PackageError(f"No such folder: {site_dir}")
     if is_same_or_inside(output, site_dir):
@@ -139,11 +171,17 @@ def checked_files(site_dir: str, output: str) -> List[Tuple[str, str]]:
     report = validate_catalog(site_dir)
     if not report["ok"]:
         raise PackageError("Validation failed, not packaging:\n" + format_report(report))
-    files = collect(site_dir)
+    files: List[Entry] = list(collect(site_dir))
     names = [n for n, _ in files]
     for name in ROOT_FILES:
         if os.path.isfile(os.path.join(site_dir, name)) and name not in names:
             raise PackageError(f"{name} exists but would not be at the root of the output.")
+    clashes = [n for n in names if n == SITEMAP or n.startswith(CARDS_DIR)]
+    if clashes:
+        raise PackageError("Refusing to package: these are made at build time, so the site folder must not hold them:\n"
+                           + "\n".join(f"  - site/{n}" for n in clashes))
+    files += generated(site_dir)
+    files.sort(key=lambda t: t[0])
     return files
 
 

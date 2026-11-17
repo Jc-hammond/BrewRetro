@@ -177,6 +177,65 @@ class ReviewTests(ApiServerCase):
         self.assertEqual(code, 1)
         self.assertIn("404", err)
 
+    def submit_update(self, **meta):
+        rom = make_rom(seed=2100, size=64 * 1024)
+        cover = make_png(colour=(10, 200, 10))
+        status, _, data = self.submit(meta=good_meta(updates="old-game", title="Old Game DX",
+                                                     controls="D-pad moves, A jumps.", **meta), rom=rom, cover=cover)
+        self.assertEqual(status, 201, data)
+        return data["id"], rom, cover
+
+    def test_list_and_show_mark_an_update(self):
+        sub_id, _, _ = self.submit_update()
+        code, out, err = self.review("list")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Old Game DX (update of old-game)", out)
+        code, out, err = self.review("show", sub_id)
+        self.assertEqual(code, 0, err)
+        self.assertIn("a new version of this live game: game.html?g=old-game", out)
+        self.assertIn("D-pad moves, A jumps.", out)
+
+    def test_approve_an_update_replaces_the_game_in_place(self):
+        sub_id, rom, cover = self.submit_update()
+        code, out, _ = self.review("approve", sub_id, "--dry-run", "--updated-at", "2026-11-16")
+        self.assertEqual(code, 0)
+        self.assertIn("Would update 'Old Game DX' as 'old-game'", out)
+        self.assertIn('title: "Old Game" -> "Old Game DX"', out)
+        self.assertIn(sub_id, self.pending_ids(), "a dry run keeps it")
+        code, out, err = self.review("approve", sub_id, "--updated-at", "2026-11-16")
+        self.assertEqual(code, 0, err)
+        self.assertIn("plays and likes stay", out)
+        games = json.loads(read_bytes(self.catalog))["games"]
+        self.assertEqual([g["slug"] for g in games], ["old-game"], "replaced, not added")
+        entry = games[0]
+        self.assertEqual((entry["title"], entry["addedAt"], entry["updatedAt"], entry["controls"]),
+                         ("Old Game DX", "2026-11-01", "2026-11-16", "D-pad moves, A jumps."))
+        d = os.path.join(self.site, "games", "old-game")
+        self.assertEqual(read_bytes(os.path.join(d, "old-game.gbc")), rom)
+        self.assertEqual(read_bytes(os.path.join(d, "cover.png")), cover)
+        self.assertNotIn(sub_id, self.pending_ids())
+        r = validate.validate_catalog(self.site)
+        self.assertTrue(r["ok"], validate.format_report(r))
+
+    def test_approve_an_update_refuses_a_slug_and_offers_as_new_when_the_game_is_gone(self):
+        sub_id, _, _ = self.submit_update()
+        code, _, err = self.review("approve", sub_id, "--slug", "other")
+        self.assertEqual(code, 1)
+        self.assertIn("keeps its URL name", err)
+        code, _, err = self.review("approve", self.id, "--as-new")
+        self.assertEqual(code, 1)
+        self.assertIn("does not", err)
+        with open(self.catalog, "w", encoding="utf-8") as f:
+            f.write('{\n  "version": 1,\n  "games": []\n}\n')
+        code, _, err = self.review("approve", sub_id)
+        self.assertEqual(code, 1)
+        self.assertIn("--as-new", err)
+        code, out, err = self.review("approve", sub_id, "--as-new", "--added-at", "2026-11-16")
+        self.assertEqual(code, 0, err)
+        first = json.loads(read_bytes(self.catalog))["games"][0]
+        self.assertEqual((first["slug"], first["addedAt"]), ("old-game-dx", "2026-11-16"))
+        self.assertNotIn("updatedAt", first)
+
     def test_reject(self):
         code, _, err = self.review("reject", self.id)
         self.assertEqual(code, 1)

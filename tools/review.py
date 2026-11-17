@@ -7,6 +7,7 @@
     python3 tools/review.py show <id>
     python3 tools/review.py fetch <id>              # downloads to .local/<id>/
     python3 tools/review.py approve <id> [--slug S] [--added-at YYYY-MM-DD] [--keep-remote] [--dry-run]
+    python3 tools/review.py approve <id> [--updated-at YYYY-MM-DD] [--as-new ...]   # an update
     python3 tools/review.py reject <id> --yes [--ban] [--reason TEXT]
     python3 tools/review.py bans
     python3 tools/review.py ban <sha256> [--reason TEXT]
@@ -21,7 +22,10 @@
 `list` and `show` include the review flags the server set (crude language, a commercial name,
 contact details, a suspicious link). `approve` downloads the submission, checks the ROM's size
 and SHA-256 against the record, re-validates ROM, cover and fields locally, adds the game to
-site/games.json exactly as add_game.py does, and only then deletes the remote submission.
+site/games.json exactly as add_game.py does, and only then deletes the remote submission. A
+submission that is a new version of a live game (its record `updates` a slug) is approved as an
+update of that game, as the admin page's Publish update: the ROM, cover and entry are replaced,
+keeping the slug and addedAt and setting updatedAt; `--as-new` adds it as a new game instead.
 `reject --ban` also bans the ROM's SHA-256 so it cannot be submitted again. `feedback` lists
 what visitors said about the site itself; `feedback-done` deletes one once dealt with. Contact
 emails (of submitters, of people who report a game and of people who send feedback) are shown by
@@ -278,8 +282,11 @@ def cmd_list(client: AdminClient, args: argparse.Namespace) -> int:
     for s in subs:
         n = s.get("flags") if isinstance(s.get("flags"), int) else 0
         flagged += n > 0
+        title = s.get("title")
+        if isinstance(s.get("updates"), str):
+            title = f"{title} (update of {s['updates']})"
         rows.append((one_line(s.get("id"), 22), fmt_time(s.get("receivedAt")), fmt_size(s.get("sizeBytes")),
-                     str(n) if n else "-", one_line(s.get("title"), 36), one_line(s.get("creatorName"), 24)))
+                     str(n) if n else "-", one_line(title, 48), one_line(s.get("creatorName"), 24)))
     print_table(rows, right=(2, 3))
     note = f" ({flagged} flagged for a closer look: see show <id>)" if flagged else ""
     print(f"{plural(len(subs), 'pending submission')}{note}.")
@@ -294,7 +301,10 @@ def cmd_show(client: AdminClient, args: argparse.Namespace) -> int:
     lines = [
         ("id", rec.get("id")),
         ("received", rec.get("receivedAt")),
+        ("updates", f"{rec['updates']}  (a new version of this live game: game.html?g={rec['updates']})"
+         if isinstance(rec.get("updates"), str) else None),
         ("title", rec.get("title")),
+        ("how to play", rec.get("controls")),
         ("creator", creator.get("name")),
         ("creator url", creator.get("url")),
         ("tags", ", ".join(map(str, rec.get("tags") or []))),
@@ -349,25 +359,44 @@ def cmd_approve(client: AdminClient, args: argparse.Namespace) -> int:
     except SubmissionError as e:
         raise ReviewError(f"Submission fails the upload rules ({e.field or e.code}): {e.message}")
 
-    fields = add_game.fields_from_meta(meta, args.added_at, args.slug)
+    updating = "updates" in meta and not args.as_new
+    if updating and args.slug:
+        raise ReviewError(f"Not approved: this is an update of {meta['updates']!r}, which keeps its URL name; "
+                          "leave out --slug, or pass --as-new to add it as a new game.")
+    if args.as_new and "updates" not in meta:
+        raise ReviewError("Not approved: --as-new is for a submission that updates a live game, and this one does not.")
+    fields = add_game.fields_from_meta(meta, args.added_at, meta["updates"] if updating else args.slug)
     try:
-        plan = add_game.plan_game(args.site_dir, fields, rom, "rom.gbc", cover, f"submission {sub_id}")
+        if updating:
+            fields.updated_at = args.updated_at
+            plan = add_game.plan_update(args.site_dir, fields, meta["updates"], rom, cover)
+        else:
+            plan = add_game.plan_game(args.site_dir, fields, rom, "rom.gbc", cover, f"submission {sub_id}")
     except (add_game.AddError, CatalogError) as e:
         msg = str(e)
-        raise ReviewError(f"Not approved:\n{msg}" if msg.startswith("  - ") else f"Not approved: {msg}")
+        hint = "\n  (pass --as-new to add it as a new game instead)" if updating and "not in the catalog" in msg else ""
+        raise ReviewError((f"Not approved:\n{msg}" if msg.startswith("  - ") else f"Not approved: {msg}") + hint)
 
     entry = plan["entry"]
     slug = entry["slug"]
+    verb = "update" if updating else "add"
     if args.dry_run:
-        print(f"Would add {entry['title']!r} as {slug!r} (dry run: nothing written, remote kept).")
+        print(f"Would {verb} {entry['title']!r} as {slug!r} (dry run: nothing written, remote kept).")
+        if updating:
+            print_changes(plan["old"], entry)
         print(json.dumps(entry, indent=2, ensure_ascii=False))
         return 0
 
     try:
-        add_game.apply(plan, args.site_dir)
+        (add_game.apply_update if updating else add_game.apply)(plan, args.site_dir)
     except OSError as e:
         raise ReviewError(f"Not approved: could not write the game: {e}")
-    print(f"Added {entry['title']!r} as {slug!r}: site/games/{slug}/{slug}.gbc, cover.png, games.json")
+    if updating:
+        print(f"Updated {slug!r} to the new version of {entry['title']!r}: site/games/{slug}/{slug}.gbc, cover.png, "
+              f"games.json (added {entry['addedAt']}, updated {entry['updatedAt']}; plays and likes stay)")
+        print_changes(plan["old"], entry)
+    else:
+        print(f"Added {entry['title']!r} as {slug!r}: site/games/{slug}/{slug}.gbc, cover.png, games.json")
 
     status = 0
     if args.keep_remote:
@@ -388,6 +417,26 @@ def cmd_approve(client: AdminClient, args: argparse.Namespace) -> int:
           f"http://127.0.0.1:8113/game.html?g={slug}")
     print("  2. Commit the new game and push: Cloudflare Pages builds and deploys it.")
     return status
+
+
+# The entry fields an update can change, in the words the admin page's comparison uses.
+CHANGE_FIELDS = (("title", "title"), ("description", "description"), ("controls", "how to play"),
+                 ("creator", "creator"), ("tags", "tags"), ("sourceUrl", "source code"), ("license", "license"),
+                 ("concept", "concept"), ("verifiedOnChromatic", "played on a Chromatic"))
+
+
+def print_changes(old: Dict[str, Any], new: Dict[str, Any]) -> None:
+    """What an update changes in the entry, one line per field that differs."""
+    lines = []
+    for key, label in CHANGE_FIELDS:
+        if old.get(key) != new.get(key):
+            lines.append(f"  {label}: {json.dumps(old.get(key), ensure_ascii=False)} -> "
+                         f"{json.dumps(new.get(key), ensure_ascii=False)}")
+    old_rom = old.get("rom") if isinstance(old.get("rom"), dict) else {}
+    lines.append(f"  ROM: {old_rom.get('sizeBytes')} bytes {str(old_rom.get('sha256'))[:12]} -> "
+                 f"{new['rom']['sizeBytes']} bytes {new['rom']['sha256'][:12]}")
+    print("What changes:")
+    print("\n".join(lines))
 
 
 def cmd_reject(client: AdminClient, args: argparse.Namespace) -> int:
@@ -548,6 +597,10 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     p.add_argument("--slug", help="URL name (default: made from the title)")
     p.add_argument("--added-at", default=datetime.date.today().isoformat(),
                    help="date added as YYYY-MM-DD (default: today)")
+    p.add_argument("--updated-at", default=datetime.date.today().isoformat(),
+                   help="for an update of a live game: the date it is updated, as YYYY-MM-DD (default: today)")
+    p.add_argument("--as-new", action="store_true",
+                   help="add an update as a new game instead (when the game it updates was removed)")
     p.add_argument("--keep-remote", action="store_true", help="do not delete the remote submission")
     p.add_argument("--dry-run", action="store_true", help="check everything and show the entry; change nothing")
     p = sub.add_parser("reject", help="delete a submission without adding it")

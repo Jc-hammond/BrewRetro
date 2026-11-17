@@ -1,7 +1,13 @@
 # Cloudflare Pages response headers for static files (the worker never sees these paths; see
-# _routes.json). ROMs, covers and the emulator change rarely, so browsers keep them for a day.
-# games.json and the HTML keep Cloudflare's defaults, so a deploy shows up at once.
+# _routes.json). ROMs, covers, link-preview cards and the emulator change rarely, so browsers keep
+# them for a day. games.json and the HTML keep Cloudflare's defaults, so a deploy shows up at once.
 /games/*
+  Cache-Control: public, max-age=86400
+/cards/*
   Cache-Control: public, max-age=86400
 /vendor/*
   Cache-Control: public, max-age=86400
+
+# The admin host (ADMIN_HOST) serves the whole site too; none of it is for search engines.
+https://admin.playbrewretro.com/*
+  X-Robots-Tag: noindex

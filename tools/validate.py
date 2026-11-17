@@ -21,7 +21,7 @@ import gbrom
 from catalog import CATALOG_NAME
 from files import DEFAULT_SITE_DIR
 from pngutil import PngError, png_size
-from rules import COVER_HEIGHT, COVER_WIDTH, SLUG_MAX, SLUG_RE, TAGS
+from rules import CONTROLS_MAX, COVER_HEIGHT, COVER_WIDTH, SLUG_MAX, SLUG_RE, TAGS
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -29,7 +29,7 @@ REQUIRED_KEYS = (
     "slug", "title", "description", "creator", "tags", "addedAt", "rom", "cover",
     "verifiedOnChromatic",
 )
-OPTIONAL_KEYS = ("sourceUrl", "license", "concept")
+OPTIONAL_KEYS = ("sourceUrl", "license", "concept", "controls", "updatedAt")
 ROM_KEYS = ("path", "sizeBytes", "sha256", "cgb")
 CGB_VALUES = ("only", "enhanced")
 # Files directly inside site/games/ with these suffixes are notices, not game files.
@@ -53,6 +53,17 @@ def _check_text(errors: List[str], name: str, value: Any, lo: int, hi: int) -> N
         errors.append(f"{name} must be {lo}-{hi} characters (has {len(value)})")
     elif not value.strip():
         errors.append(f"{name} must not be blank")
+
+
+def is_real_date(value: Any) -> bool:
+    """A real date as YYYY-MM-DD."""
+    if not isinstance(value, str) or not DATE_RE.match(value):
+        return False
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def check_rel_path(value: Any, name: str) -> Optional[str]:
@@ -123,16 +134,15 @@ def validate_fields(entry: Any) -> Problems:
             if len(set(map(str, t))) != len(t):
                 errors.append("tags must not repeat")
 
-    if "addedAt" in entry:
-        a = entry["addedAt"]
-        ok = isinstance(a, str) and bool(DATE_RE.match(a))
-        if ok:
-            try:
-                datetime.date.fromisoformat(a)
-            except ValueError:
-                ok = False
-        if not ok:
-            errors.append(f"addedAt must be a real date as YYYY-MM-DD (got {a!r})")
+    added_ok = "addedAt" in entry and is_real_date(entry["addedAt"])
+    if "addedAt" in entry and not added_ok:
+        errors.append(f"addedAt must be a real date as YYYY-MM-DD (got {entry['addedAt']!r})")
+    if "updatedAt" in entry:
+        u = entry["updatedAt"]
+        if not is_real_date(u):
+            errors.append(f"updatedAt must be a real date as YYYY-MM-DD (got {u!r})")
+        elif added_ok and u < entry["addedAt"]:
+            errors.append(f"updatedAt ({u}) must not be earlier than addedAt ({entry['addedAt']})")
 
     if "rom" in entry:
         rom = entry["rom"]
@@ -173,6 +183,10 @@ def validate_fields(entry: Any) -> Problems:
         _check_text(errors, "license", entry["license"], 1, 40)
     if "concept" in entry:
         _check_text(errors, "concept", entry["concept"], 1, 600)
+    if "controls" in entry:
+        _check_text(errors, "controls", entry["controls"], 1, CONTROLS_MAX)
+        if isinstance(entry["controls"], str) and any(c in entry["controls"] for c in "\r\n\t"):
+            errors.append("controls must be one line of plain text")
     if "verifiedOnChromatic" in entry and not isinstance(entry["verifiedOnChromatic"], bool):
         errors.append("verifiedOnChromatic must be true or false")
 

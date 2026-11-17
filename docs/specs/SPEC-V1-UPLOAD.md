@@ -46,8 +46,10 @@ Cover: PNG, exactly 160x144 (read from IHDR), at most 200 KB.
 Fields (`meta`):
 | field | rule |
 |---|---|
+| `updates` | optional (added later, see SPEC-V4 §9): the slug of a live game this is a new version of; must be in `games.json` |
 | `title` | 1–60 chars after trim |
 | `description` | 1–280 chars after trim |
+| `controls` | optional (added later, SPEC-V4 §9): "How to play", 1–160 chars, one line, the description's moderation rules |
 | `creatorName` | 1–40 chars after trim |
 | `creatorUrl` | optional, `http:`/`https:` URL, max 200 chars |
 | `tags` | 1–3 distinct values from the `SPEC.md` tag list |

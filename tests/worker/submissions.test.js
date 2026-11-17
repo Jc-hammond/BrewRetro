@@ -2,7 +2,7 @@
 
 export default function register({
   W, test, assert, eq, DAY_MS, T0, makeCatalog, makeEnv, makeRom, makePng, goodMeta, ORIGIN,
-  submitRequest, rawPost, call, expectError, submitOk, withQuietConsole,
+  submitRequest, rawPost, call, expectError, submitOk, withQuietConsole, adminRequest,
 }) {
   test('happy path: 201, four keys, record shape, metadata, rate-limit key', async () => {
     const { env, clock } = makeEnv();
@@ -51,6 +51,36 @@ export default function register({
     eq(rec.creator, { name: 'Tester' });
     for (const k of ['sourceUrl', 'license', 'concept']) assert(!(k in rec), k);
     eq(rec.verifiedOnChromatic, false);
+  });
+
+  test('an update of a live game and a how-to-play line: record order, metadata, the live catalog check', async () => {
+    const live = makeRom({ seed: 4100 });
+    const { env, clock } = makeEnv({ catalog: makeCatalog([await W.sha256Hex(live)]) }); // one game, g0
+    const rom = makeRom({ seed: 4101 });
+    const r = await submitOk(env, clock, { rom, meta: goodMeta({ updates: 'g0', controls: ' D-pad moves, A fires. ' }) });
+    const { value, metadata } = await env.SUBMISSIONS.getWithMetadata(`sub:${r.body.id}`, 'json');
+    eq(Object.keys(value).slice(0, 7), ['id', 'receivedAt', 'updates', 'title', 'description', 'controls', 'creator']);
+    eq([value.updates, value.controls], ['g0', 'D-pad moves, A fires.']);
+    eq(metadata.updates, 'g0', 'the queue marks it');
+    const list = await call(adminRequest('/api/admin/submissions'), env, { clock });
+    eq(list.body.submissions[0].updates, 'g0');
+    // A URL name that is not live is refused on the field; the live ROM itself is still a duplicate.
+    expectError(await call(await submitRequest({ rom: makeRom({ seed: 4102 }), meta: goodMeta({ updates: 'g7' }) }), env, { clock }),
+      400, 'invalid_field', 'updates');
+    expectError(await call(await submitRequest({ rom: live, meta: goodMeta({ updates: 'g0' }) }), env, { clock }), 409, 'duplicate', 'rom');
+    // A catalog that cannot be read does not block it (publishing checks again), as the duplicate check.
+    env.ASSETS.fail = true;
+    await withQuietConsole(async () => {
+      await submitOk(env, clock, { rom: makeRom({ seed: 4103 }), meta: goodMeta({ updates: 'g9' }) });
+    });
+  });
+
+  test('the owner is told when a submission is an update', () => {
+    const record = { id: 'abcdef-12345678', title: 'Game', creator: { name: 'Ada' }, updates: 'old-game', rom: { sizeBytes: 32768 } };
+    eq(W.discordMessage(record).content, 'New Brew Retro submission: Game by Ada (32 KB, an update of old-game), id abcdef-12345678');
+    const mail = W.submissionEmail(record, 'https://admin.example/admin/');
+    eq(mail.subject, 'New update: Game by Ada');
+    assert(mail.text.includes('A new version of a live game (old-game)'), mail.text);
   });
 
   test('413 too_large when Content-Length is missing, bad or over 3 MiB (body untouched)', async () => {
@@ -120,7 +150,9 @@ export default function register({
   test('every meta field error surfaces through the API with its field', async () => {
     const { env, clock } = makeEnv();
     const cases = [
-      [{ title: '' }, 'title'], [{ description: 'x'.repeat(281) }, 'description'], [{ creatorName: '' }, 'creatorName'],
+      [{ updates: 'Not A Slug' }, 'updates'], [{ updates: 'not-in-the-library' }, 'updates'],
+      [{ title: '' }, 'title'], [{ description: 'x'.repeat(281) }, 'description'], [{ controls: 'x'.repeat(161) }, 'controls'],
+      [{ controls: 'a\nb' }, 'controls'], [{ creatorName: '' }, 'creatorName'],
       [{ creatorUrl: 'nope' }, 'creatorUrl'], [{ tags: ['nope'] }, 'tags'], [{ sourceUrl: 'mailto:a@b.c' }, 'sourceUrl'],
       [{ license: 'x'.repeat(41) }, 'license'], [{ concept: 'x'.repeat(601) }, 'concept'],
       [{ verifiedOnChromatic: 'yes' }, 'verifiedOnChromatic'], [{ contactEmail: 'x' }, 'contactEmail'],

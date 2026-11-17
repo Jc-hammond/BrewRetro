@@ -13,6 +13,7 @@ const TYPE_WORDS = {
 export const FIELD_WORDS = {
   title: 'title',
   description: 'description',
+  controls: 'how-to-play line',
   creatorName: 'creator name',
   creatorUrl: 'creator’s website',
   sourceUrl: 'source code link',

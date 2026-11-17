@@ -23,8 +23,8 @@ import gbrom
 from moderation import WordFilter, commercial_note, contact_note, has_hidden_chars, language_note, link_note, tokens
 from pngutil import PngError, png_size
 from rules import (
-    COVER_HEIGHT, COVER_WIDTH, EMAIL_MAX, EMAIL_RE, SUBMISSION_COVER_MAX, SUBMISSION_ROM_MAX,
-    SUBMISSION_ROM_MIN, TAGS, URL_MAX,
+    CONTROLS_MAX, COVER_HEIGHT, COVER_WIDTH, EMAIL_MAX, EMAIL_RE, SUBMISSION_COVER_MAX, SUBMISSION_ROM_MAX,
+    SUBMISSION_ROM_MIN, TAGS, URL_MAX, is_valid_slug,
 )
 
 # Characters JavaScript's String.prototype.trim() removes, so lengths agree with the browser.
@@ -151,10 +151,22 @@ def check_meta(meta: Any, words: Optional[WordFilter] = None) -> Dict[str, Any]:
         raise SubmissionError("invalid_field", "The form details are missing or malformed.", "meta")
     out: Dict[str, Any] = {}
     flags: List[Dict[str, str]] = []
+    # A new version of a live game: its URL name. Only the shape is checked here; the API checks
+    # that the game is in the live catalog, and publishing checks it again.
+    updates = meta.get("updates")
+    if updates is not None and updates != "":
+        if not is_valid_slug(updates):
+            raise SubmissionError("invalid_field", "Pick the game this is a new version of from the list.", "updates")
+        out["updates"] = updates
     out["title"] = clean_text(meta, "title", "Title", 1, 60, visible=True)
     flags += _screen(out["title"], "title", _reworded("title"), words, commercial=True)
     out["description"] = clean_text(meta, "description", "Description", 1, 280, multiline=True, visible=True)
     flags += _screen(out["description"], "description", _reworded("description"), words, contact=True)
+    # One plain line on the buttons, shown under the player: the description's rules, on one line.
+    controls = clean_text(meta, "controls", "How to play", 0, CONTROLS_MAX, visible=True)
+    if controls is not None:
+        out["controls"] = controls
+        flags += _screen(controls, "controls", _reworded("how-to-play line"), words, contact=True)
     out["creatorName"] = clean_text(meta, "creatorName", "Creator name", 1, 40, visible=True)
     flags += _screen(out["creatorName"], "creatorName", _reworded("creator name"), words)
     creator_url = _url(meta, "creatorUrl", "Creator link")
@@ -255,14 +267,15 @@ def build_record(sub_id: str, received_at: str, meta: Dict[str, Any], info: gbro
     creator: Dict[str, Any] = {"name": meta["creatorName"]}
     if "creatorUrl" in meta:
         creator["url"] = meta["creatorUrl"]
-    record: Dict[str, Any] = {
-        "id": sub_id,
-        "receivedAt": received_at,
-        "title": meta["title"],
-        "description": meta["description"],
-        "creator": creator,
-        "tags": meta["tags"],
-    }
+    record: Dict[str, Any] = {"id": sub_id, "receivedAt": received_at}
+    if "updates" in meta:
+        record["updates"] = meta["updates"]
+    record["title"] = meta["title"]
+    record["description"] = meta["description"]
+    if "controls" in meta:
+        record["controls"] = meta["controls"]
+    record["creator"] = creator
+    record["tags"] = meta["tags"]
     for k in ("sourceUrl", "license", "concept"):
         if k in meta:
             record[k] = meta[k]
@@ -281,8 +294,10 @@ def record_meta(record: Dict[str, Any]) -> Dict[str, Any]:
     (review.py approve and the local publish route; the worker's recordMeta)."""
     creator = record.get("creator") if isinstance(record.get("creator"), dict) else {}
     return {
+        "updates": record.get("updates"),
         "title": record.get("title"),
         "description": record.get("description"),
+        "controls": record.get("controls"),
         "creatorName": creator.get("name"),
         "creatorUrl": creator.get("url"),
         "tags": record.get("tags"),
@@ -307,4 +322,5 @@ def summary(record: Dict[str, Any]) -> Dict[str, Any]:
         "sizeBytes": rom.get("sizeBytes"),
         "sha256": rom.get("sha256"),
         "flags": len(record.get("flags") or []),
+        "updates": record.get("updates"),
     }

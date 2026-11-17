@@ -196,6 +196,18 @@ def remove_entry(text: str, index: int) -> str:
     return new
 
 
+def replace_entry(text: str, index: int, entry: Dict[str, Any]) -> str:
+    """Return catalog text with element `index` of "games" replaced by `entry` in the house style,
+    at the same place and indent, leaving the rest untouched (an update of a live game)."""
+    _, _, elements = locate_games_array(text)
+    if not 0 <= index < len(elements):
+        raise CatalogError(f"no catalog entry at index {index}")
+    start, end = elements[index]
+    new = text[:start] + format_entry(entry, _element_indent(text, start)) + text[end:]
+    _check_roundtrip(text, new, lambda games: games[:index] + [entry] + games[index + 1:])
+    return new
+
+
 def _check_roundtrip(old: str, new: str, expected_games) -> None:
     """Make sure the text edit produced exactly the intended data before anything is written."""
     try:

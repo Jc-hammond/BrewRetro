@@ -12,13 +12,14 @@ Both are custom domains of one Cloudflare Pages project (`brewretro`, also at `b
 |---|---|
 | `site/` | Everything that is deployed. Static HTML, CSS and browser-native ES modules (no build step), the catalog, the ROMs, the emulator, and the three Cloudflare files. Everything in it is public except those three, which Cloudflare reads instead of serving. |
 | `site/_worker.js` | The whole backend: one plain-JavaScript ES module (Cloudflare Pages "advanced mode"). |
-| `site/_routes.json` | Which paths run the worker: `/api/*`, `/admin`, `/admin/*` and `/_worker.js`. Everything else is served as a static file without running it. |
-| `site/_headers` | Response headers for static files: a one-day `Cache-Control` for `/games/*` and `/vendor/*`. |
+| `site/_routes.json` | Which paths run the worker: `/api/*`, `/admin`, `/admin/*`, the game page (`/game.html`, `/game`) and `/_worker.js`. Everything else is served as a static file without running it. |
+| `site/_headers` | Response headers for static files: a one-day `Cache-Control` for `/games/*`, `/cards/*` and `/vendor/*`, and `X-Robots-Tag: noindex` for everything on `admin.playbrewretro.com`. |
+| `site/robots.txt` | Crawl everything except `/admin/` and `/api/`; names the sitemap at the public address. |
 | `site/manifest.webmanifest` | Home-screen app setup: added to a phone's home screen, the site opens full screen under its own icon. The public pages link it and `assets/img/apple-touch-icon.png`. The PNG icons are drawn by `tools/make_icons.py` (phones cannot use the SVG favicon). There is no service worker, so it needs a connection. The admin page has its own `site/admin/manifest.webmanifest` (scope `/admin/`, a yellow cartridge icon), so it installs as a separate app. |
 | `site/admin/` | The admin page, a review desk (`admin/index.html` and its modules): sign in, home overview, the queue, play, publish, reject, reports, bans, the live library (remove a game), feedback. |
 | `site/games.json`, `site/games/<slug>/` | The catalog and each game's `<slug>.gbc` and `cover.png`. |
 | `site/play/` | The player, `play/index.html`: a handheld-shaped frame around the binjgb emulator. Built to be iframed. |
-| `site/assets/` | CSS, the site's JavaScript and the icon. `assets/js/dev/` holds test-only stand-ins that are served locally but never deployed. |
+| `site/assets/` | CSS, the site's JavaScript, the icon and `assets/img/card.png`, the site-wide link-preview card (drawn by `tools/cards.py`). `assets/js/dev/` holds test-only stand-ins that are served locally but never deployed. |
 | `site/vendor/binjgb/` | The emulator (binjgb by Ben Smith, MIT), unmodified. |
 | `tools/` | The owner's command-line tools: Python 3.9, standard library only. |
 | `tests/` | Python `unittest` tests for the tools, and `tests/worker/`, browser tests for `_worker.js`. |
@@ -28,22 +29,35 @@ Both are custom domains of one Cloudflare Pages project (`brewretro`, also at `b
 ## Request flow
 
 ```
-browser ── GET /, /game.html?g=…, /play/…, /games/… ──► Cloudflare Pages static files (site/_headers)
+browser ── GET /, /play/…, /games/…, /cards/… ─────► Cloudflare Pages static files (site/_headers)
         ├─ /api/… ──────────────────────────────────► _worker.js ──► KV SUBMISSIONS, D1 DB, GitHub, email API
+        ├─ /game.html?g=…, /game?g=… ───────────────► _worker.js ──► env.ASSETS (game.html, games.json)
         └─ /admin/… (admin host) ───────────────────► _worker.js ──► env.ASSETS (the admin page's files)
 ```
 
 On the Workers free plan every request that runs the worker counts against 100,000 a day, so
-`site/_routes.json` lets only `/api/*`, the admin page (`/admin`, `/admin/*`) and `/_worker.js`
-reach `_worker.js` (`export default { fetch }` → `handle()`). Pages, scripts, the catalog, ROMs
-and the emulator are static files that cost nothing. **Every new worker route must be covered by
+`site/_routes.json` lets only `/api/*`, the admin page (`/admin`, `/admin/*`), the game page
+(`/game.html`, `/game`) and `/_worker.js` reach `_worker.js` (`export default { fetch }` →
+`handle()`). Other pages, scripts, the catalog, ROMs, cards and the emulator are static files that
+cost nothing. A game page view costs one request (before this it cost none; with the page's own
+`api/stats` and, when a game starts, `api/plays`, a view that plays is now three); the player
+inside it, `play/index.html?g=…`, stays static, which is why it carries no per-game tags. **Every new worker route must be covered by
 an `include` rule in `site/_routes.json`** (at most 100 rules of at most 100 characters;
 `tests/test_package.py` checks every path the worker answers). Static caching lives in
-`site/_headers`: `/games/*` and `/vendor/*` get `Cache-Control: public, max-age=86400`;
-`games.json` and the HTML keep Cloudflare's defaults so a deploy shows up at once.
+`site/_headers`: `/games/*`, `/cards/*` and `/vendor/*` get `Cache-Control: public, max-age=86400`;
+`games.json` and the HTML keep Cloudflare's defaults so a deploy shows up at once (the game page,
+sent by the worker, is `public, max-age=300`). An update of a game replaces its ROM, cover and card
+under the same names, so every link to one carries the build in a query, `?v=` and the first 12 hex
+digits of the ROM's SHA-256 (`ASSET_VERSION_LENGTH`): `catalog.js` (`versioned`: the cover, and
+`rom.url` for Download and the Codex prompts; `rom.path` stays the plain file), the player
+(`play/session.js`, the ROM fetch and the cover), the admin page's covers (`admin/library.js`) and
+`og:image` (`gameHead`, `pagemeta.py`). Pages ignores the query when it picks the file, so the
+address of a new build is new to every browser and preview cache, while an unchanged game keeps
+its address and stays cached. `games.json` is never cached, so the new hash is seen at once.
 
 In the worker, `/_worker.js` is answered with a plain 404, `/admin…` is the admin page (below),
-and any other non-API path that reaches it is passed to `env.ASSETS.fetch(request)` unchanged.
+the game page gets its game's tags (below), and any other non-API path that reaches it is passed to
+`env.ASSETS.fetch(request)` unchanged.
 All site URLs are relative, so the static part also works from a sub-path. The one exception is
 `404.html`, which is served at any depth: its links default to the site root, and a small script
 re-points them when the site lives under a sub-path.
@@ -56,6 +70,33 @@ Without `ADMIN_HOST` (local development) it works on every host. The admin host 
 rest of the site; its home page opens the admin page through one line in the inline `<head>`
 script of `index.html` (any host name starting `admin.`), so the public `/` never runs the
 worker.
+
+**Link previews and search engines.** Crawlers and link previews read the HTML without running
+its scripts. The home, About and Upload pages carry static tags in their `<head>`: a canonical
+link, Open Graph (`og:title`, `og:description`, `og:type`, `og:url`, `og:image` with its size and
+alt text) and `twitter:card` `summary_large_image`, with `og:image` the site-wide card,
+`assets/img/card.png` (1200x630). Absolute addresses use `https://playbrewretro.com`
+(`PUBLIC_ORIGIN` in `tools/rules.py` and `_worker.js`); about and upload are named as Pages
+serves them, `/about` and `/upload`. `game.html` holds the same site-wide tags (without a
+canonical) between `<!-- page-meta -->` and `<!-- /page-meta -->`. For `GET`/`HEAD` of
+`/game.html?g=<slug>` or `/game?g=<slug>` the worker reads the page from ASSETS (`/game`, then
+`/game.html`; Pages redirects the second to the first, so answering `/game.html` itself saves the
+visitor that redirect) and `games.json`, each at most once a minute per isolate, and replaces
+that block with the game's head (`gameHead`): the title and description game.js would set
+(`<title> by <creator> — Brew Retro`), a canonical link to `https://playbrewretro.com/game.html?g=<slug>`,
+Open Graph and Twitter tags with `og:image` `cards/<slug>.png?v=<build>` (the version only when the
+entry has a SHA-256), and schema.org `VideoGame` JSON-LD (name, description, url, image, author,
+platform, genre from the tags, `datePublished` from `addedAt`, `dateModified` from `updatedAt`). Every value is HTML-escaped and the JSON has `< > &` and U+2028/2029 as `\u` escapes.
+The answer is `200` with `Cache-Control: public, max-age=300` and the static file's other headers
+(without its `ETag`). No game (unknown slug, no `g`, an entry missing a title or creator) or a page
+without the block: the page unchanged, `X-Robots-Tag: noindex`. On `ADMIN_HOST`: the game's head
+and `X-Robots-Tag: noindex`. If ASSETS has no page, or anything throws, ASSETS answers the request
+as it would without the worker; if only `games.json` fails, the page goes out with its site-wide
+tags and nothing is cached. Other methods go to ASSETS untouched. `tools/pagemeta.py` is the
+Python copy (`tools/serve.py`); both run `tests/page-meta-cases.json`. `game.js` sets the same
+title and description and leaves the other tags alone. `robots.txt` and `sitemap.xml` are static;
+the admin host serves them too, but they only name public addresses, and `_headers` marks
+everything there `noindex`.
 
 The pages fetch `games.json` once, render the library or a game page, fetch `api/stats` without
 blocking, and embed the player in an iframe. The player fetches `../games.json` and the ROM, runs
@@ -71,9 +112,11 @@ binjgb, and posts `../api/plays` once per page load when a catalog game starts.
       "slug": "meteor-mayhem",
       "title": "Meteor Mayhem",
       "description": "Plain text.",
+      "controls": "D-pad moves, A fires, B dashes. Start begins.",
       "creator": { "name": "Nirmal Utwani", "url": "https://…" },
       "tags": ["arcade", "shooter"],
       "addedAt": "2026-11-13",
+      "updatedAt": "2026-11-20",
       "rom": { "path": "games/meteor-mayhem/meteor-mayhem.gbc", "sizeBytes": 32768, "sha256": "…", "cgb": "only" },
       "cover": "games/meteor-mayhem/cover.png",
       "sourceUrl": "https://…",
@@ -85,15 +128,17 @@ binjgb, and posts `../api/plays` once per page load when a catalog game starts.
 }
 ```
 
-Optional: `creator.url`, `sourceUrl`, `license`, `concept`. Readers ignore unknown fields. New
-entries go first. The rules are enforced by `tools/validate.py` (source of truth) and run by
+Optional: `controls` (the "How to play" line), `updatedAt` (set by publishing a new version),
+`creator.url`, `sourceUrl`, `license`, `concept`. Readers ignore unknown fields. New entries go
+first; an update replaces its entry in place. The rules are enforced by `tools/validate.py` (source of truth) and run by
 `package.py` before every deploy:
 
 - `slug`: `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 48 characters, unique.
-- `title` 1–60 characters, `description` 1–280, `license` 1–40, `concept` 1–600; `creator.name` non-empty.
+- `title` 1–60 characters, `description` 1–280, `license` 1–40, `concept` 1–600, `controls` 1–160
+  on one line (no line break or tab); `creator.name` non-empty.
 - `creator.url`, `sourceUrl`: `http:` or `https:` URLs.
 - `tags`: 1–3 distinct values from `action adventure arcade platformer puzzle racing rpg shooter sports strategy other`.
-- `addedAt`: a real date, `YYYY-MM-DD`.
+- `addedAt`: a real date, `YYYY-MM-DD`. `updatedAt`: the same, and not earlier than `addedAt`.
 - `rom.path` must be `games/<slug>/<slug>.gbc`; `sizeBytes`, `sha256` (lowercase hex) and `cgb`
   (`only` for header byte 0x143 = 0xC0, `enhanced` for 0x80) must match the file; no two entries
   may share a ROM.
@@ -121,12 +166,12 @@ single field is at fault.
 | `POST /api/admin/session` | Origin | JSON `{ token }` → `{ signedIn: true, publishing, publishTarget }` and the `brew_admin` cookie. |
 | `GET /api/admin/overview` | admin | The admin page's home: `{ pending, oldestPendingAt, reports, feedback, bans, usage: { day, estimate, limit, sampled }, setup: { publishing, publishTarget, email } }`. Counts only, never a secret value. `usage.sampled` is true when the `DB` binding exists; `estimate` is today's (UTC) sampled count, 0 before the first sample, null when not sampled or D1 fails. Costs four KV list operations (the free plan allows 1,000 a day) and one D1 read. The local API answers `sampled: false`, `publishTarget: "site-folder"`, `email: false`. |
 | `DELETE /api/admin/session` | Origin | Clears the cookie → `{ signedIn: false }`. |
-| `GET /api/admin/submissions` | admin | Pending summaries `{ submissions: [{ id, title, creatorName, receivedAt, sizeBytes, sha256, flags }] }` (`flags` is a count), oldest first. |
+| `GET /api/admin/submissions` | admin | Pending summaries `{ submissions: [{ id, title, creatorName, receivedAt, sizeBytes, sha256, flags, updates }] }` (`flags` is a count; `updates` the slug of the live game it is a new version of, else null), oldest first. |
 | `GET /api/admin/submissions/<id>` | admin | The full stored record (includes the private contact email). |
 | `GET /api/admin/submissions/<id>/rom` | admin | ROM bytes, `application/octet-stream`, `attachment; filename="<id>.gbc"`. |
 | `GET /api/admin/submissions/<id>/cover` | admin | Cover bytes, `image/png`. |
 | `DELETE /api/admin/submissions/<id>` | admin | Remove a submission and its keys. `200 { "deleted": true }`. |
-| `POST /api/admin/submissions/<id>/publish` | admin | Optional JSON `{ slug?, addedAt? }` → one commit on GitHub, then the submission is deleted. `200 { published: true, slug, commit, alreadyPublished }`. |
+| `POST /api/admin/submissions/<id>/publish` | admin | Optional JSON `{ slug?, addedAt? }` → one commit on GitHub, then the submission is deleted. For a record that `updates` a live game: `{ updatedAt?, asNew? }` → one commit that replaces that game (see "Updating"); `asNew: true` publishes it as a new game instead. `200 { published: true, slug, commit, alreadyPublished, updated }`. |
 | `DELETE /api/admin/games/<slug>` | admin | Optional JSON `{ ban?, reason? }` → one commit on GitHub that takes a live game out (its entry and its `site/games/<slug>/` files), then, with `ban: true`, its ROM is banned. `200 { removed: true, slug, title, commit, banned }`. |
 | `GET /api/admin/bans` | admin | `{ bans: [{ sha256, at, reason }] }` (`reason` null when none), oldest first. |
 | `POST /api/admin/bans` | admin | JSON `{ sha256, reason? }` (reason at most 200 characters) → `{ "banned": true }`; banning again overwrites. |
@@ -149,20 +194,23 @@ Unexpected failures: 500 `internal` with a generic message (details go to the lo
 client per UTC day → 429 `rate_limited` (a signed-in admin's `POST /api/admin/submissions` is the
 same upload without this limit or its counter; the upload page retries there after a 429); unparsable multipart → 400 `invalid_field`; honeypot
 filled → a fake 201 (nothing stored or counted); `meta` fields, one at a time in form order, each
-with the text rules below → 400 `invalid_field` or `content_rejected` with the field; ROM → 400
+with the text rules below → 400 `invalid_field` or `content_rejected` with the field (the first,
+`updates`, optional, must have the slug shape); an `updates` slug not in the live `games.json` →
+400 `invalid_field`, field `updates` (a catalog that cannot be read lets it through, as the
+duplicate check does; publishing checks again); ROM → 400
 `invalid_rom`; a blocked word in the ROM's header title → 400 `content_rejected`, field `rom`; ROM
 SHA-256 banned → 403 `rom_banned`; cover → 400 `invalid_cover`; ROM already pending or in the live
 catalog → 409 `duplicate`; 100 pending → 503 `queue_full`. Then it stores, counts the client,
 and tells the owner (Discord and email, see "Telling the owner"). Ids are `<Date.now() in base 36>-<8 random hex>`.
 
-**Text rules** (`title`, `description`, `creatorName`, `license`, `concept`, after NFC and
+**Text rules** (`title`, `description`, `controls`, `creatorName`, `license`, `concept`, after NFC and
 trimming): invisible or deceptive characters (`\p{Cf}` except U+200D right after an
 `\p{Extended_Pictographic}` character, `\p{Co}`, three combining marks in a row) → 400
 `invalid_field`; `creatorUrl` and `sourceUrl` must be `https:` without credentials → 400
 `invalid_field`; a blocked term → 400 `content_rejected` with the field and a fixed message that
 never repeats the text. Accepted submissions may carry `flags` (see the record below): `language`
 (a flag-tier term in any text field or the ROM title), `commercial_title` (title or ROM title),
-`contact_info` (an email address or 9+ digit phone number in `description` or `concept`), `link`
+`contact_info` (an email address or 9+ digit phone number in `description`, `controls` or `concept`), `link`
 (a host that is an IP address, punycode or non-ASCII, or a known link shortener).
 
 **Word matching** (blocked, flagged and commercial lists alike): a copy of the text is NFKD-
@@ -257,6 +305,33 @@ commit like any push. `tests/admin-cases.json` holds submission records with the
 Python tests (`add_game.py` and the local API) both run them, and the resulting catalogs pass
 `validate.py`.
 
+**Updating** (the same route, for a record whose `updates` names a live game) is how a creator ships
+a new build without losing the game's plays and likes, which D1 keys by slug. There are no
+accounts: the owner reviews every update exactly like a new game, and that review is the only
+gate. The record decides, so neither the admin page nor `review.py` can publish an update as a new
+game by accident: the body is `{ updatedAt? }` (a real date, default today in UTC; the admin page
+sends the reviewer's local date), and `slug` or `addedAt` in it is 400 `invalid_field` (an update
+keeps both); `asNew: true` publishes it as an ordinary new game instead (the way out when the game
+has gone). `updatedAt` on a new game is 400. After the same checks and reads as publishing: a
+catalog that already lists this ROM's SHA-256 means the update landed and only the clean-up
+failed, so the submission is deleted and the answer is `alreadyPublished: true` (no double apply);
+the slug not in `games.json` at the branch head → 404 `unknown_game`, field `updates`, nothing
+committed, the submission kept; `updatedAt` before the entry's `addedAt` → 400. Then one commit
+(`Update <title> by <creator>`): new blobs for `site/games/<slug>/<slug>.gbc` and `cover.png` over
+the old ones, `games.json` with the entry replaced in place (`catalog.py` `replace_entry`, ported as
+`replaceEntry`: the house format at the same indent, every other byte unchanged, checked by parsing)
+by the submission's fields, keeping `slug` and `addedAt` and setting `updatedAt`; and, should the old
+entry have pointed at a ROM or cover under another name inside that folder, that file deleted in the
+same tree (the folder is listed at the commit first). The branch moves without force (409
+`publish_conflict`, "press Publish update again"), failures are 502 `publish_failed` worded for an
+update, and the submission is deleted only after the branch moved. Fields the new version leaves
+empty are dropped from the entry, which is why the upload form fills the empty ones from the live
+game. `200 { published: true, slug, commit, alreadyPublished: false, updated: true }`; a new game
+answers `updated: false`. `tests/admin-cases.json` `updates` holds updates with the exact text they
+leave; the worker tests (`tests/worker/update.test.js`) and the Python tests (`add_game.plan_update`
+and the local API) run them. A banned ROM stays banned (the upload refuses it, update or not), an
+identical ROM is still `duplicate`, and removing a game is unchanged.
+
 **Removing** (`DELETE /api/admin/games/<slug>`) writes exactly what `remove_game.py <slug> --yes`
 writes: the entry taken out of `site/games.json` as a text edit (`catalog.py` `remove_entry`, ported
 as `removeEntry`, every other byte unchanged, checked by parsing the result) and every file under
@@ -322,7 +397,7 @@ site is unaffected. Clients are identified only by SHA-256 of IP address + UTC d
 
 | Key | Value |
 |---|---|
-| `sub:<id>` | Record JSON; KV metadata holds the list summary `{ title, creatorName, receivedAt, sizeBytes, sha256, flags }` (`flags` a count). Written last. |
+| `sub:<id>` | Record JSON; KV metadata holds the list summary `{ title, creatorName, receivedAt, sizeBytes, sha256, flags, updates? }` (`flags` a count, `updates` only for a new version of a live game). Written last. |
 | `rom:<id>`, `cover:<id>` | ROM and cover bytes. |
 | `sha:<sha256>` | `<id>`: the pending-duplicate index. |
 | `ban:<sha256>` | `{ at, reason? }` as both value and metadata: a ROM that may not be submitted again. |
@@ -332,9 +407,10 @@ site is unaffected. Clients are identified only by SHA-256 of IP address + UTC d
 | `rlr:<YYYY-MM-DD>:<sha256(ip + day)>` | Stored reports that day; 2-day TTL. |
 | `rlf:<YYYY-MM-DD>:<sha256(ip + day)>` | Stored feedback that day; 2-day TTL. |
 
-The record: `id, receivedAt, title, description, creator { name, url? }, tags, sourceUrl?,
-license?, concept?, verifiedOnChromatic, contactEmail, rom { sizeBytes, sha256, cgb,
-headerTitle }, cover { sizeBytes }, flags?`, where `flags` (omitted when empty) is a list of
+The record: `id, receivedAt, updates?, title, description, controls?, creator { name, url? }, tags,
+sourceUrl?, license?, concept?, verifiedOnChromatic, contactEmail, rom { sizeBytes, sha256, cgb,
+headerTitle }, cover { sizeBytes }, flags?`, where `updates` is the slug of the live game it is a
+new version of, where `flags` (omitted when empty) is a list of
 `{ type, field, note }` in field order, the ROM title (`field: "rom"`) last. The contact email is
 never published; `review.py approve` does not copy it into `site/`.
 
@@ -370,9 +446,11 @@ Every SQL statement lives between `/* SQL:BEGIN */` and `/* SQL:END */` in `_wor
 | URL | What |
 |---|---|
 | `index.html?q=&tag=&sort=` | The library; `sort` is `new` (default), `plays`, `trending` (plays in the last 7 days), `likes` or `az`. |
-| `game.html?g=<slug>` | A game page: player, Download, Install/Try/Remix prompts for Codex, share and embed, play count and Like. |
-| `upload.html` | Submit a game in four steps shown as LEDs (insert the ROM, play it and print a cover, write the label, send), with a live cartridge preview. |
+| `game.html?g=<slug>` (also `/game?g=<slug>`) | A game page: player, the creator's "How to play" line under it (when the game has one), Download, Install/Try/Remix prompts for Codex, share and embed, play count and Like, and the details (with "Updated <date>" when the entry has `updatedAt`). Sent by the worker with the game's own `<head>` (see "Link previews and search engines"). |
+| `upload.html` | Submit a game in four steps shown as LEDs (insert the ROM, play it and print a cover, write the label, send), with a live cartridge preview. The label step starts with "This is a new version of a game already on Brew Retro": ticked, it asks which game (the live catalog by title; sent as `updates`) and fills the empty fields from it. An optional "How to play" line sits under the description. |
 | `about.html`, `404.html` | About and rules; not found. |
+| `sitemap.xml`, `robots.txt` | Made at build time (`package.py`): the home page (lastmod: the newest `updatedAt` or `addedAt`), `/about`, `/upload` and one `game.html?g=<slug>` per game (lastmod: its `updatedAt`, else its `addedAt`); robots.txt is a static file pointing at it. |
+| `cards/<slug>.png` | A game's link-preview card, made at build time (1200x630). |
 | any page's footer | **Feedback** (`assets/js/feedback.js`, loaded on the first press by `site.js`): the feedback form in a `<dialog>`. `index.html#feedback` opens it on load (the 404 page links there, as it carries none of the site's scripts) and takes the `#feedback` off the address. |
 | `play/index.html?g=<slug>` | The player, also the public embed URL. |
 | `admin/` (on `ADMIN_HOST`) | The admin page, `noindex`. Views by hash: `#home` (default), `#submissions` (the queue), `#review` (the oldest waiting game), `#submission/<id>` (the review desk), `#reports`, `#reports/<id>`, `#bans`, `#library`, `#feedback`. |
@@ -390,7 +468,8 @@ the door again with a note, and signing in returns to the same view.
   today's request meter (twenty LED segments; amber past 80%) and setup (publishing, email alerts:
   an LED for on or off and one sentence on what it does or how to switch it on).
 - **Queue** (`queue.js`): waiting games as the library's cartridges (cover pixelated, title,
-  creator), oldest first, with when each was sent and, only when flagged, a flag count.
+  creator), oldest first, with when each was sent, an "Update" mark for a new version of a live
+  game and, only when flagged, a flag count.
 - **Review desk** (`desk.js`, `decide.js`, `player.js`): one game at a time. The handheld
   (`play/index.html?local=1`) is on the page from the start; the ROM is fetched from
   `api/admin/submissions/<id>/rom` and posted with `load-rom`, and the player waits for its Play
@@ -399,7 +478,14 @@ the door again with a note, and signing in returns to the same view.
   the fact sheet: what players see (a cartridge preview, the URL name in a box that shows the whole
   public address, with collisions with the live `../games.json` explained in place, every public
   field), what only the owner sees (contact email, id), the ROM (header title, size, colour,
-  SHA-256) and review.py's checklist. A sticky decision bar holds **Reject** and **Reject & ban**
+  SHA-256) and review.py's checklist. An update says so under the byline ("Update · A new version
+  of “<title>”, which is live", linking the live page), puts a "What changes" sheet first (every
+  public field that differs from the live entry, now and new, the ROM's size and hash, then the
+  unchanged ones in one line, then both covers side by side), shows the kept address in place of the
+  URL name, and its primary button is **Publish update** (its dialog says what is replaced and that
+  the address, date added, plays and likes stay). If the game has left the library (or the server
+  says so on publishing) the desk says so and offers Approve & publish as a new game, URL name and
+  all (`asNew`). A sticky decision bar holds **Reject** and **Reject & ban**
   on the left and **Approve & publish** (primary) on the right, in one row wherever it fits and
   two on phones; the buttons carry no descriptions or key caps (the keys are in the `?` list and
   the tooltips). Each asks in a dialog first, and the dialog is where the consequence is said (for
@@ -460,7 +546,7 @@ sits in a named constant block that points at the others; change them together.
 | Rule | Copies |
 |---|---|
 | Slug pattern and 48-character limit, tag list | `tools/rules.py`, `site/_worker.js`, `site/assets/js/contract.js`, `site/play/config.js` (slug) |
-| Upload field limits (title 60, description 280, creator name 40, URLs 200, license 40, concept 600, email 120) and text rules | `site/_worker.js` (`validateMeta`), `tools/submission.py` (`check_meta`), `site/assets/js/contract.js` (`FIELD_LIMITS`), the `maxlength` attributes in `site/upload.html` |
+| Upload field limits (title 60, description 280, how to play 160, creator name 40, URLs 200, license 40, concept 600, email 120) and text rules | `site/_worker.js` (`validateMeta`, `CONTROLS_MAX`), `tools/submission.py` (`check_meta`), `tools/rules.py` (`CONTROLS_MAX`, also the catalog rule in `validate.py`), `site/assets/js/contract.js` (`FIELD_LIMITS`), the `maxlength` attributes in `site/upload.html`; `tests/test_localapi.py` checks the 160 agrees |
 | Upload ROM (32 KiB–2 MiB, power of two, header) and cover (160x144 PNG, 200 KB) | `tools/rules.py` + `tools/submission.py`, `site/_worker.js`, `site/assets/js/contract.js` + `romcheck.js` |
 | Nintendo logo bytes | `tools/gbrom.py`, `site/_worker.js`, `site/assets/js/romcheck.js` |
 | Voter id format | `tools/rules.py`, `site/_worker.js`, `site/assets/js/contract.js`, `site/play/config.js` |
@@ -472,8 +558,13 @@ sits in a named constant block that points at the others; change them together.
 | Feedback topics and limits (body 8 KB, details 2,000, page 300, browser 400, 5 a day, 100 waiting) | `site/_worker.js` (constants), `tools/rules.py`, `site/assets/js/contract.js` (topics and the form's limits); `tests/test_feedback.py` checks they agree |
 | Admin session (cookie name, HMAC label, 7 days, body limits) | `site/_worker.js` (constants), `tools/rules.py`; `tests/admin-cases.json` holds a cookie value both check |
 | Publishing: slug rule, entry fields and order, the `games.json` text edit, re-checking the record | `tools/add_game.py` + `tools/catalog.py` + `submission.record_meta` (source of truth), `site/_worker.js` ("POST …/publish" section), `tools/localapi.py`; all run `tests/admin-cases.json`. The admin page's live URL name (`site/admin/slug.js` `slugify`) is checked against the worker's in `tests/worker/publish.test.js` |
+| Updating: the entry kept and replaced, the in-place text edit, which old files go, the body rules | `tools/add_game.py` (`plan_update`, `apply_update`) + `tools/catalog.py` (`replace_entry`) (source of truth), `site/_worker.js` (`publishUpdate`, `replaceEntry`), `tools/localapi.py` (`_publish_update`); all run the `updates` in `tests/admin-cases.json` |
+| The asset version (`?v=` + 12 hex of the ROM's SHA-256) | `tools/rules.py` (`ASSET_VERSION_LENGTH`, `asset_version`), `site/_worker.js` (`assetVersion`), `site/assets/js/contract.js` + `catalog.js` (`versioned`), `site/play/config.js` + `session.js`, `site/admin/library.js`; `tests/test_pagemeta.py` checks the lengths agree |
 | Removing: the `games.json` text edit and which files go | `tools/catalog.py` `remove_entry` + `tools/remove_game.py` (source of truth), `site/_worker.js` (`removeEntry`, "DELETE /api/admin/games" section), `tools/localapi.py`; all run the `removals` in `tests/admin-cases.json` |
 | The daily request limit (100,000) behind the meter and alerts | `site/_worker.js` (`DAILY_REQUEST_LIMIT`), `tools/rules.py`; `tests/test_localapi.py` checks they agree |
+| The public address (`https://playbrewretro.com`) | `tools/rules.py` (`PUBLIC_ORIGIN`), `site/_worker.js` (`PUBLIC_ORIGIN`), the static tags in `site/index.html`, `about.html`, `upload.html`, `game.html`, `site/robots.txt`, and the admin host in `site/_headers`; `tests/test_pagemeta.py` checks them |
+| The game page's head (markers, tags, JSON-LD, escaping, card size) | `site/_worker.js` ("Game page previews"), `tools/pagemeta.py`; both run `tests/page-meta-cases.json` |
+| Cartridge colour from a cover, the wordmark, the shell colours | `site/assets/js/cart-tint.js`, the header SVG and `site/assets/js/contract.js` (sources), `tools/cards.py` (copies, for the cards) |
 
 The catalog rules (8 MiB ROMs, `http:` links) are deliberately looser than the upload rules (2 MiB, `https:` only).
 
@@ -482,18 +573,20 @@ The catalog rules (8 MiB ROMs, `http:` links) are deliberately looser than the u
 | Tool | Job |
 |---|---|
 | `tools/validate.py` | Check the catalog and its files; exit 1 on any error. |
-| `tools/add_game.py` | Add a ROM to the catalog (all checks first, `--dry-run`). |
+| `tools/add_game.py` | Add a ROM to the catalog (all checks first, `--dry-run`; `--controls` for the "How to play" line). Also `plan_update`/`apply_update`, the update that `review.py approve` and the local API make. |
 | `tools/remove_game.py` | Remove a game's entry and folder; prints the `review.py ban` command for its ROM. The offline way: the admin page's Library (Remove) is the usual one. |
 | `tools/gbrom.py` | Inspect ROM headers. |
-| `tools/review.py` | List, show, fetch, approve or reject (optionally banning) submissions, manage ROM bans, read and dismiss reports, and read and delete feedback on any deployment, using `BREW_RETRO_URL` and `BREW_RETRO_ADMIN_TOKEN`. The admin page does the same in a browser; `review.py` stays for scripting and for approving without GitHub. |
+| `tools/review.py` | List, show, fetch, approve (a new version of a live game as an update of it: `--updated-at`, or `--as-new`) or reject (optionally banning) submissions, manage ROM bans, read and dismiss reports, and read and delete feedback on any deployment, using `BREW_RETRO_URL` and `BREW_RETRO_ADMIN_TOKEN`. The admin page does the same in a browser; `review.py` stays for scripting and for approving without GitHub. |
 | `tools/package.py` | Validate, then write what is deployed: `dist/` for the automatic build, or a zip. |
+| `tools/cards.py` | Redraw the site-wide link-preview card, `site/assets/img/card.png` (committed; a test checks it is current). Also draws each game's card for `package.py` and `serve.py`. |
 | `tools/serve.py` | Local preview with the whole API. |
 
 Libraries behind them: `catalog.py` (games.json text edits), `rules.py` (the shared limits and
 id/day/hash conventions), `files.py` (project paths, atomic writes), `submission.py` (upload
 rules), `moderation.py` (the word matcher, reading the lists from the worker), `localapi.py`
 (the local API), `statsdb.py` (sqlite stats), `pngutil.py` (PNG size,
-placeholder covers). Every CLI takes `--site-dir`, prints errors to stderr and exits 0 or 1.
+placeholder covers, and decoding any PNG for the cards), `pagemeta.py` (the game page's head and
+the sitemap). Every CLI takes `--site-dir`, prints errors to stderr and exits 0 or 1.
 
 ## Local development
 
@@ -507,11 +600,12 @@ placeholder covers). Every CLI takes `--site-dir`, prints errors to stderr and e
 | D1 `DB` | `.local/stats.sqlite3` (`--stats-db`), running the worker's own SQL |
 | secret `ADMIN_TOKEN` | env `BREW_RETRO_ADMIN_TOKEN`, default `dev-token-local-only` |
 | var `ADMIN_HOST` | `serve.py --admin-host NAME` (default: the admin page on every host) |
-| Publishing as a GitHub commit | `add_game.py`'s edit of the served site folder (no git; same checks, order and answers, `commit: null`; always available) |
+| Publishing as a GitHub commit | `add_game.py`'s edit of the served site folder (no git; same checks, order and answers, `commit: null`; always available); an update is `add_game.plan_update`'s edit of it |
 | Removing a game as a GitHub commit | `catalog.py` `remove_entry` and the game folder deleted in the served site folder, as `remove_game.py --yes` (no git; same checks, order and answers, `commit: null`, the same optional ban) |
 | Owner emails, Discord, usage alerts | not sent |
 | Request estimate (`usage_days`) | not kept: the overview says `sampled: false` |
 | `site/_routes.json`, `site/_headers` | not applied (every response is `no-store`); the three Cloudflare files are hidden, as in production |
+| The worker's game page, the build's cards and sitemap | `serve.py` makes them on request from the served folder (`pagemeta.py`, `cards.py`): `/game.html` and `/game` with the game's head (and `noindex` as the worker sets it), `/cards/<slug>.png`, `/sitemap.xml` |
 | KV rate-limit counters (submissions, reports and feedback) | in memory, reset on restart |
 | Workers cache for `/api/stats` | none |
 
@@ -544,6 +638,12 @@ the build command `python3 tools/package.py --dir dist` and publishes `dist/`:
    `dev/` folder (except a game called `dev`), and refuses if anything under `site/` looks like
    local data or a secret (`.local`, `_pending`, `.env*`, `record.json`, `*.sqlite3`, `*.sqlite`,
    `*.db` and their journals).
+3. It writes the files made from the catalog: `cards/<slug>.png` for every game (`tools/cards.py`:
+   the 160x144 cover scaled 3x with nearest-neighbour sampling, as the label of a cartridge tinted
+   from it as `cart-tint.js` does, beside the wordmark; a cover it cannot read leaves a blank
+   screen rather than failing the build) and `sitemap.xml` (`tools/pagemeta.py`). It refuses if
+   `site/` holds a `sitemap.xml` or a `cards/` folder. A game published from the admin page is a
+   commit, so its card and sitemap line come with that build; nothing is drawn at request time.
 
 Without `--dir` it writes the same files as `brew-retro-site.zip` (sorted, fixed timestamps) for
 a manual drag-and-drop deployment.

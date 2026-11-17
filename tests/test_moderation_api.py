@@ -41,6 +41,7 @@ class ModerationCase(ApiServerCase):
 
 class SubmissionRuleTests(ModerationCase):
     FIELDS = (("title", "title", "Title"), ("description", "description", "Description"),
+              ("controls", "how-to-play line", "How to play"),
               ("creatorName", "creator name", "Creator name"), ("license", "license", "License"),
               ("concept", "concept", "Concept"))
 
@@ -85,7 +86,7 @@ class SubmissionRuleTests(ModerationCase):
 
     def test_every_flag_type_in_field_order(self):
         meta = good_meta(title="Zorbo Turnip Kart", description="Mail ada@example.com for radish tips.",
-                         creatorName="Turnip Fan", creatorUrl="https://192.168.1.20/me", sourceUrl="https://bit.ly/src",
+                         controls="A is radish, B asks ada@example.com.", creatorName="Turnip Fan", creatorUrl="https://192.168.1.20/me", sourceUrl="https://bit.ly/src",
                          license="Radish License", concept="Call +44 20 7946 0958 any time.")
         s, _, data = self.submit(meta=meta, rom=make_rom(seed=601, title=b"MEGA QUEST"))
         self.assertEqual(s, 201, data)
@@ -95,6 +96,8 @@ class SubmissionRuleTests(ModerationCase):
              "note": 'Looks like the name of a commercial game or publisher ("zorbo").'},
             {"type": "language", "field": "description", "note": 'Contains crude language ("radish").'},
             {"type": "contact_info", "field": "description", "note": NOTES["email"]},
+            {"type": "language", "field": "controls", "note": 'Contains crude language ("radish").'},
+            {"type": "contact_info", "field": "controls", "note": NOTES["email"]},
             {"type": "language", "field": "creatorName", "note": 'Contains crude language ("turnip").'},
             {"type": "link", "field": "creatorUrl", "note": NOTES["ip"]},
             {"type": "link", "field": "sourceUrl", "note": NOTES["shortener"]},
@@ -105,7 +108,7 @@ class SubmissionRuleTests(ModerationCase):
         ])
         self.assertEqual(list(self.record(data["id"]))[-2:], ["cover", "flags"])
         s, _, listing = self.call("GET", "/api/admin/submissions")
-        self.assertEqual(listing["submissions"][0]["flags"], 10)
+        self.assertEqual(listing["submissions"][0]["flags"], 12)
 
     def test_no_flags_key_when_clean(self):
         s, _, data = self.submit()

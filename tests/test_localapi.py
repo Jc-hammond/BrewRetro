@@ -52,6 +52,29 @@ class SubmitTests(ApiServerCase):
         self.assertEqual(rec["cover"], {"sizeBytes": len(cover)})
         self.assertEqual([n for n in os.listdir(self.pending) if n.startswith(".")], [])
 
+    def test_an_update_and_a_how_to_play_line(self):
+        """`updates` (a live game's URL name) and `controls` take their places in the record and
+        the summary, as the worker's buildRecord; the ROM must still be new."""
+        rom = make_rom(seed=502)
+        meta = good_meta(updates="old-game", controls="  D-pad moves, A jumps.  ")
+        status, _, data = self.submit(meta=meta, rom=rom)
+        self.assertEqual(status, 201, data)
+        with open(os.path.join(self.pending, data["id"], "record.json"), encoding="utf-8") as f:
+            rec = json.load(f)
+        self.assertEqual(list(rec), ["id", "receivedAt", "updates", "title", "description", "controls", "creator", "tags",
+                                     "license", "verifiedOnChromatic", "contactEmail", "rom", "cover"])
+        self.assertEqual((rec["updates"], rec["controls"]), ("old-game", "D-pad moves, A jumps."))
+        s, _, listing = self.call("GET", "/api/admin/submissions")
+        self.assertEqual(listing["submissions"][0]["updates"], "old-game")
+        # the very ROM that is live is still a duplicate, update or not
+        status, _, data = self.submit(meta=good_meta(updates="old-game"), rom=self.live_rom)
+        self.assertEqual((status, err(data)), (409, ("duplicate", "rom")))
+        # an empty choice is a new game
+        status, _, data = self.submit(meta=good_meta(updates="", controls=""), rom=make_rom(seed=503))
+        self.assertEqual(status, 201, data)
+        with open(os.path.join(self.pending, data["id"], "record.json"), encoding="utf-8") as f:
+            self.assertNotIn("updates", json.load(f))
+
     def test_too_large_and_missing_length(self):
         status, h, body = self.raw("POST", "/api/submissions", headers={
             "Content-Length": str(3 * 1024 * 1024 + 1), "Content-Type": "multipart/form-data; boundary=x"})
@@ -104,6 +127,10 @@ class SubmitTests(ApiServerCase):
             (good_meta(description="x" * 281), "description"),
             (good_meta(description="bell\x07"), "description"),
             (good_meta(description="cr\r\nlf"), "description"),
+            (good_meta(controls="x" * 161), "controls"),
+            (good_meta(controls="One line\nnot two"), "controls"),
+            (good_meta(controls="Tab\there"), "controls"),
+            (good_meta(controls=7), "controls"),
             (good_meta(creatorName=None), "creatorName"),
             (good_meta(creatorName="x" * 41), "creatorName"),
             (good_meta(creatorUrl="javascript:alert(1)"), "creatorUrl"),
@@ -123,8 +150,14 @@ class SubmitTests(ApiServerCase):
             (good_meta(contactEmail="a@" + "b" * 120 + ".com"), "contactEmail"),
             (good_meta(confirmOriginal=False), "confirmOriginal"),
             (good_meta(confirmOriginal="true"), "confirmOriginal"),
+            (good_meta(updates="Old Game"), "updates"),
+            (good_meta(updates="x" * 49), "updates"),
+            (good_meta(updates=["old-game"]), "updates"),
+            (good_meta(updates="not-in-the-library"), "updates"),
             # first failing field in table order wins
             (good_meta(title="", contactEmail="bad"), "title"),
+            (good_meta(updates="nope-not-here", title=""), "title"),
+            (good_meta(updates="Bad Shape", title=""), "updates"),
         ]
         for meta, field in cases:
             with self.subTest(field=field, meta=meta if isinstance(meta, bytes) else None):
@@ -315,7 +348,7 @@ class AdminTests(ApiServerCase):
         self.assertEqual(data["submissions"][0], {
             "id": self.id, "title": "Star Hopper", "creatorName": "Ada Example",
             "receivedAt": data["submissions"][0]["receivedAt"], "sizeBytes": len(self.rom),
-            "sha256": hashlib.sha256(self.rom).hexdigest(), "flags": 0})
+            "sha256": hashlib.sha256(self.rom).hexdigest(), "flags": 0, "updates": None})
         s, h, rec = self.call("GET", f"/api/admin/submissions/{self.id}")
         self.assertEqual(s, 200)
         self.assertEqual(rec["contactEmail"], "ada@example.com")
@@ -374,6 +407,20 @@ class AdminTests(ApiServerCase):
         for b in ("../site", "/etc", "abcdef-01234567/../../x"):
             with self.assertRaises(localapi.ApiError):
                 self.api.submissions._dir(b)
+
+
+class FieldLimitTests(unittest.TestCase):
+    def test_the_how_to_play_limit_is_the_same_everywhere(self):
+        from rules import CONTROLS_MAX
+        site = os.path.join(os.path.dirname(localapi.__file__), "..", "site")
+
+        def text(*rel):
+            with open(os.path.join(site, *rel), encoding="utf-8") as f:
+                return f.read()
+
+        self.assertIn(f"const CONTROLS_MAX = {CONTROLS_MAX};", text("_worker.js"))
+        self.assertIn(f"  controls: {CONTROLS_MAX},", text("assets", "js", "contract.js"))
+        self.assertIn(f'id="controls" name="controls" maxlength="{CONTROLS_MAX}"', text("upload.html"))
 
 
 class OverviewTests(ApiServerCase):
