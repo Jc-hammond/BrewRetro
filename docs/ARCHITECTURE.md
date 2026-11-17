@@ -536,7 +536,13 @@ load), `paused`, `resumed`, or `error` (plus `code`: `no-game`, `unknown-game`, 
 `wasm`, `emulator`, and `message`); and `{ source, type: "shell", shell }` when the visitor picks
 a colour. From a same-origin parent only, `{ target: "brew-retro-player", type, … }`:
 `load-rom` with `rom` (ArrayBuffer) and `title`, and `capture`, answered with
-`{ source, type: "capture", png }` or `{ source, type: "error", code: "not-running" }`.
+`{ source, type: "capture", png }` or `{ source, type: "error", code: "not-running" }`; and
+`page-fullscreen` with `on` (boolean), by which the page says it can fill its window with the
+player and whether it does now. The player's fullscreen button then sends
+`{ source, type: "toggle-page-fullscreen", on }` to that same-origin parent, and asks for the
+browser's own fullscreen on top where there is one; a browser that refuses, or has none (iPhone),
+still gets the filled window (`site/play/fullscreen.js`; the game page answers in
+`site/assets/js/game.js` with `.device.is-full`).
 
 ## Validation limits and their copies
 

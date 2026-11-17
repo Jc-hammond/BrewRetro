@@ -6,7 +6,8 @@
  * module does not depend on the session.
  */
 import { BUTTONS, BIT } from './config.js';
-import { state, picker, fullscreenEnabled, toggleFullscreen } from './ui.js';
+import { state, picker } from './ui.js';
+import { toggleFullscreen } from './fullscreen.js';
 import { pickerOpen, closePicker, setTouchMode } from './shell.js';
 
 let commands = null;     // { start, pause, resume, toggleMute }
@@ -90,7 +91,7 @@ function onKeyDown(e) {
   if (state === 'paused') {
     if (e.code === 'Escape' || e.code === 'KeyP' || e.code === 'Space') { e.preventDefault(); commands.resume(); }
     else if (e.code === 'KeyM') commands.toggleMute();
-    else if (e.code === 'KeyF' && fullscreenEnabled) toggleFullscreen();
+    else if (e.code === 'KeyF') toggleFullscreen();
     return;
   }
   if (state !== 'running') return;
@@ -104,7 +105,7 @@ function onKeyDown(e) {
   switch (e.code) {
     case 'Escape': case 'KeyP': e.preventDefault(); commands.pause(); break;
     case 'KeyM': commands.toggleMute(); break;
-    case 'KeyF': if (fullscreenEnabled) toggleFullscreen(); break;
+    case 'KeyF': toggleFullscreen(); break;
     case 'Space': e.preventDefault(); break; // keep the page from scrolling
   }
 }

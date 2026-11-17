@@ -10,6 +10,7 @@
  *   debug.js    load timings and the ?debug=1 hooks
  *   ui.js       DOM references, lifecycle state, presentational helpers
  *   parent.js   messages to and from the framing page
+ *   fullscreen.js  the browser's fullscreen, or filling the framing page
  *   shell.js    layout, screen scaling, touch mode, shell colour and picker
  *   input.js    keyboard, pointer and gamepad input
  *   saves.js    battery saves in IndexedDB
@@ -23,8 +24,9 @@ import { localMode, debug } from './config.js';
 import { installDebugHooks } from './debug.js';
 import {
   root, cover, startOverlay, playBtn, pausedOverlay, resumeBtn, pauseBtns, muteBtns,
-  toggleFullscreen, bindFullscreen, bindIdle,
+  bindIdle,
 } from './ui.js';
+import { toggleFullscreen, bindFullscreen } from './fullscreen.js';
 import { applyShell, readShell, updateLayout, fit, setTouchMode, bindLayout, bindShellPicker, currentLayout } from './shell.js';
 import { bindInput, pressedButtons } from './input.js';
 import {

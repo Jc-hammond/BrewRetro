@@ -746,6 +746,21 @@ kbd {
 @media (orientation: landscape) and (max-height: 480px) {
   .device { width: 100%; height: 100vh; height: 100svh; aspect-ratio: auto; }
 }
+/* Full screen: the player fills the window, over the page, until its fullscreen button (or Esc)
+   puts it back. It needs nothing from the browser, so it works on the iPhone too. The page behind
+   does not scroll. */
+.device.is-full {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  width: auto;
+  height: auto;
+  margin: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+  background: var(--bg);
+}
+:root:has(.device.is-full) { overflow: hidden; }
 .device iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: inherit; }
 .device-note { margin: 12px auto 0; text-align: center; color: var(--muted); font-size: 0.8rem; max-width: 40ch; }
 @media (pointer: coarse) { .device-note { display: none; } }

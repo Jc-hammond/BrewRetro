@@ -179,39 +179,18 @@ export function bindIdle() {
   bar.addEventListener('focusin', bumpIdle);
 }
 
-/* ---- fullscreen --------------------------------------------------------- */
+/* ---- fullscreen buttons (fullscreen.js decides when) -------------------- */
 
-export const fullscreenEnabled = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
-
-function fullscreenElement() {
-  return document.fullscreenElement || document.webkitFullscreenElement;
-}
-
-export function toggleFullscreen() {
-  try {
-    if (fullscreenElement()) {
-      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-    } else {
-      const p = (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
-      if (p && p.catch) p.catch(() => {});
-    }
-  } catch (_) { /* refused (e.g. iframe without allow="fullscreen"): stay as we are */ }
-}
-
-function onFullscreenChange() {
-  const on = !!fullscreenElement();
-  app.classList.toggle('is-fullscreen', on);
-  if (on) setLabels(fsBtns, 'Exit fullscreen', 'Exit fullscreen (F)');
-  else setLabels(fsBtns, 'Fullscreen', 'Fullscreen (F)');
-}
-
-/** Reveal the fullscreen buttons where fullscreen is possible. @param {(e: Event) => void} onClick */
-export function bindFullscreen(onClick) {
-  if (!fullscreenEnabled) return;
+/** @param {(e: Event) => void} onClick */
+export function showFullscreenButtons(onClick) {
   for (const b of fsBtns) {
     b.hidden = false;
     b.addEventListener('click', onClick);
   }
-  document.addEventListener('fullscreenchange', onFullscreenChange);
-  document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+}
+
+export function showFullscreen(on) {
+  app.classList.toggle('is-fullscreen', on);
+  if (on) setLabels(fsBtns, 'Exit fullscreen', 'Exit fullscreen (F)');
+  else setLabels(fsBtns, 'Fullscreen', 'Fullscreen (F)');
 }

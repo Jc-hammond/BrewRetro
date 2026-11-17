@@ -49,14 +49,34 @@ if (SLUG_RE.test(slug)) {
   document.getElementById('device').append(iframe);
 }
 
+function playerIsFull() {
+  return iframe.parentElement.classList.contains('is-full');
+}
+
+/** Fill the window with the player, or put it back in the page, and tell the player which. */
+function setPlayerFull(on) {
+  iframe.parentElement.classList.toggle('is-full', on);
+  iframe.contentWindow.postMessage({ target: PLAYER_MESSAGE_TAG, type: 'page-fullscreen', on }, location.origin);
+}
+
 // The player's shell colour picker re-tints the page (it also writes the storage key), and a
 // game that starts gets the whole handheld on screen (on a short phone its keys begin below it).
+// Once it is ready the player is told this page can fill the window with it.
+// The player's fullscreen button then asks for that (and for the browser's own fullscreen on top,
+// where there is one).
 window.addEventListener('message', (e) => {
   if (!iframe || e.source !== iframe.contentWindow || e.origin !== location.origin) return;
   const d = e.data;
   if (!d || d.source !== PLAYER_MESSAGE_TAG) return;
   if (d.type === 'shell' && typeof d.shell === 'string') applyShell(d.shell);
   else if (d.type === 'started') bringIntoView(iframe.parentElement);
+  else if (d.type === 'ready') setPlayerFull(false);
+  else if (d.type === 'toggle-page-fullscreen') setPlayerFull(typeof d.on === 'boolean' ? d.on : !playerIsFull());
+});
+
+// Esc puts the player back in the page (when the keyboard is in the page; the player has F).
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && iframe && playerIsFull()) setPlayerFull(false);
 });
 
 /* ------------------------------------------------------------------ */
