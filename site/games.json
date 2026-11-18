@@ -22,20 +22,21 @@
     {
       "slug": "tether",
       "title": "Tether",
-      "description": "A repair drone wakes on a dark, drifting station. Find four tools (mag treads, a scanner, a thruster and a tow cable), reopen the station deck by deck, climb the spire and send one distress call. A compact metroidvania of about 30 screens.",
-      "controls": "D-pad rolls, A jumps. B uses your tool. Down slams through grates once you have the thruster. Roll past a terminal to save.",
+      "description": "A repair drone wakes on a dark, drifting station. Find four tools, dodge patrolling mites, reopen the station deck by deck and climb the spire to send one distress call. A compact metroidvania of about 30 screens, with five hidden data cores and a station map.",
+      "controls": "D-pad rolls, A jumps, B uses your tool. Down slams through grates once you have the thruster. Start opens the map. Roll past a terminal to save.",
       "creator": { "name": "Connor" },
       "tags": ["platformer", "adventure"],
       "addedAt": "2026-11-17",
+      "updatedAt": "2026-11-17",
       "rom": {
         "path": "games/tether/tether.gbc",
-        "sizeBytes": 131072,
-        "sha256": "355136ef22e96b507160b6cb3a1323b3f5cbc2d2b099040e3b2e3b265c926fa4",
+        "sizeBytes": 262144,
+        "sha256": "8026993df66e499343bdfd57b975090db354e99f5110434436e11c4b640aca5a",
         "cgb": "only"
       },
       "cover": "games/tether/cover.png",
       "verifiedOnChromatic": false,
-      "concept": "A compact metroidvania on one linked map of six areas around a hub. Four tools are found in order and each reopens earlier rooms: mag treads cling to walls and kick between them, a scanner ping makes dead light bridges solid for five seconds, a thruster slams down through floor grates, and a tow cable shoots to anchor rings and reels the drone in. Three areas loop back into the hub by a different route. The final spire needs all four. No health or enemies: live current sends you back to your last safe footing."
+      "concept": "A compact metroidvania on one linked map of six areas around a hub. Four tools are found in order and each reopens earlier rooms: mag treads cling to walls and kick between them, a scanner ping makes dead light bridges solid for five seconds, a thruster slams down through floor grates, and a tow cable shoots to anchor rings and reels the drone in. Mites patrol the decks and cost one of three charge pips; terminals save and recharge. Five optional data cores sit behind tool puzzles. The final spire needs all four tools."
     },
     {
       "slug": "opening-night",
