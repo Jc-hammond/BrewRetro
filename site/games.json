@@ -20,6 +20,24 @@
       "concept": "A turn-based roguelike. Every floor is generated from a seed. Fifteen creatures each have one trick: anglers pose as oil flasks, mites drink your oil, shades walk through walls. Bottles and charms are unidentified until used. Lamp oil is the clock, and your sight shrinks as it runs low. Death is permanent, the run saves to the battery on each floor, and Daily Descent gives everyone who enters the same date the same dungeon."
     },
     {
+      "slug": "tether",
+      "title": "Tether",
+      "description": "A repair drone wakes on a dark, drifting station. Find four tools (mag treads, a scanner, a thruster and a tow cable), reopen the station deck by deck, climb the spire and send one distress call. A compact metroidvania of about 30 screens.",
+      "controls": "D-pad rolls, A jumps. B uses your tool. Down slams through grates once you have the thruster. Roll past a terminal to save.",
+      "creator": { "name": "Connor" },
+      "tags": ["platformer", "adventure"],
+      "addedAt": "2026-11-17",
+      "rom": {
+        "path": "games/tether/tether.gbc",
+        "sizeBytes": 131072,
+        "sha256": "355136ef22e96b507160b6cb3a1323b3f5cbc2d2b099040e3b2e3b265c926fa4",
+        "cgb": "only"
+      },
+      "cover": "games/tether/cover.png",
+      "verifiedOnChromatic": false,
+      "concept": "A compact metroidvania on one linked map of six areas around a hub. Four tools are found in order and each reopens earlier rooms: mag treads cling to walls and kick between them, a scanner ping makes dead light bridges solid for five seconds, a thruster slams down through floor grates, and a tow cable shoots to anchor rings and reels the drone in. Three areas loop back into the hub by a different route. The final spire needs all four. No health or enemies: live current sends you back to your last safe footing."
+    },
+    {
       "slug": "opening-night",
       "title": "Opening Night",
       "description": "Ten minutes to curtain and the show is doomed. When the clock runs out, the night starts over. You lose what you carry but keep what you learn. Fix the rig, the voice and the leading man in one loop to let opening night finally end.",
