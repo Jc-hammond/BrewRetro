@@ -2,6 +2,24 @@
   "version": 1,
   "games": [
     {
+      "slug": "last-lamp",
+      "title": "Last Lamp",
+      "description": "Ten floors under the sea, the last lamp has gone out. Climb down a drowned lighthouse that is different every time, fight what lives there, and gamble on unlabelled bottles and charms. Your own lamp burns oil with every step. In the dark, you don't last.",
+      "controls": "D-pad moves and attacks. A takes stairs or waits a turn. B opens the satchel. Start pauses and saves.",
+      "creator": { "name": "Connor" },
+      "tags": ["rpg", "adventure"],
+      "addedAt": "2026-11-17",
+      "rom": {
+        "path": "games/last-lamp/last-lamp.gbc",
+        "sizeBytes": 65536,
+        "sha256": "1bd39df0a02d14df1c58639f8911bb68f475e73e948a9e17b9181c73e6b42659",
+        "cgb": "only"
+      },
+      "cover": "games/last-lamp/cover.png",
+      "verifiedOnChromatic": false,
+      "concept": "A turn-based roguelike. Every floor is generated from a seed. Fifteen creatures each have one trick: anglers pose as oil flasks, mites drink your oil, shades walk through walls. Bottles and charms are unidentified until used. Lamp oil is the clock, and your sight shrinks as it runs low. Death is permanent, the run saves to the battery on each floor, and Daily Descent gives everyone who enters the same date the same dungeon."
+    },
+    {
       "slug": "opening-night",
       "title": "Opening Night",
       "description": "Ten minutes to curtain and the show is doomed. When the clock runs out, the night starts over. You lose what you carry but keep what you learn. Fix the rig, the voice and the leading man in one loop to let opening night finally end.",
