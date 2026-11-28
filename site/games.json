@@ -2,6 +2,24 @@
   "version": 1,
   "games": [
     {
+      "slug": "stilwell-farms",
+      "title": "Stilwell Farms",
+      "description": "Grandpa left you the farm.\nIt's overgrown. The barn has caved in. The shack's roof leaks.\nBut the land is good, and there's a whole valley of it out there.\n\nClear it. Plant it. Build it your way. Then build up the town.",
+      "creator": { "name": "Collin Stilwell", "url": "https://stilwellc.github.io/me/" },
+      "tags": ["adventure"],
+      "addedAt": "2026-11-28",
+      "rom": {
+        "path": "games/stilwell-farms/stilwell-farms.gbc",
+        "sizeBytes": 524288,
+        "sha256": "897d1ed53059d3b41015e83bf116ce317edd9542714caafc0038208f019affad",
+        "cgb": "only"
+      },
+      "cover": "games/stilwell-farms/cover.png",
+      "sourceUrl": "https://github.com/stilwellc/stilwell-farms",
+      "license": "MIT",
+      "verifiedOnChromatic": true
+    },
+    {
       "slug": "oathfall",
       "title": "Oathfall",
       "description": "A full fantasy RPG for the Game Boy Color: SRD 5.1 rules, every d20 roll on screen, a party of four, three acts, three endings. When the Oathstone beneath Thornwick cracks, your road leads through elven woods, dwarven halls and ash dunes to what the Founders chained below.",
