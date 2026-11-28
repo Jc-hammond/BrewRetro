@@ -2,6 +2,23 @@
   "version": 1,
   "games": [
     {
+      "slug": "first-light",
+      "title": "First Light",
+      "description": "Fan of Destiny thing",
+      "controls": "there are instructions once you start playing",
+      "creator": { "name": "handmemyarms" },
+      "tags": ["shooter"],
+      "addedAt": "2026-11-28",
+      "rom": {
+        "path": "games/first-light/first-light.gbc",
+        "sizeBytes": 2097152,
+        "sha256": "abc5fac740c801143604a87aba315a32e0e4143d896bb27e2c55527109150970",
+        "cgb": "only"
+      },
+      "cover": "games/first-light/cover.png",
+      "verifiedOnChromatic": false
+    },
+    {
       "slug": "last-lamp",
       "title": "Last Lamp",
       "description": "Ten floors under the sea, the last lamp has gone out. Climb down a drowned lighthouse that is different every time, fight what lives there, and gamble on unlabelled bottles and charms. Your own lamp burns oil with every step. In the dark, you don't last.",
