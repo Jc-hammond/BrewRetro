@@ -2,6 +2,23 @@
   "version": 1,
   "games": [
     {
+      "slug": "fathom-run",
+      "title": "Fathom Run",
+      "description": "Dive through flooded caves on one tank of air. Each dive draws eight chambers from the 254 on the cartridge: take the pearl in each to unlock its hatch, dodge the jellyfish, and surface as fast as you can.",
+      "controls": "D-pad: swim. Take the pearl to open the hatch, then swim into it. Bubbles refill air; jellyfish drain it. START or A: begin, skip screens.",
+      "creator": { "name": "Connor" },
+      "tags": ["arcade", "action"],
+      "addedAt": "2026-11-28",
+      "rom": {
+        "path": "games/fathom-run/fathom-run.gbc",
+        "sizeBytes": 4194304,
+        "sha256": "49d6755e6c6564b3e98bb1cedb760be3b5c1d46dec7be42b6e112e1ad0879dd5",
+        "cgb": "only"
+      },
+      "cover": "games/fathom-run/cover.png",
+      "verifiedOnChromatic": false
+    },
+    {
       "slug": "stilwell-farms",
       "title": "Stilwell Farms",
       "description": "Grandpa left you the farm.\nIt's overgrown. The barn has caved in. The shack's roof leaks.\nBut the land is good, and there's a whole valley of it out there.\n\nClear it. Plant it. Build it your way. Then build up the town.",
