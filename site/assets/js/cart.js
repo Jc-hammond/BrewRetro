@@ -1,9 +1,9 @@
-// A game in the library, drawn as a cartridge: cover as label art, title, creator, and a line of
-// tags and counters under it. The plastic takes its colour from the cover (cart-tint.js). index.html holds blank copies of the same markup while it loads.
+// A game in the library, drawn as a cartridge: cover as label art, and the title, creator and a
+// line of tags and counters under it. The plastic takes its colour from the cover (cart-tint.js). index.html holds blank copies of the same markup while it loads.
 import { tintCart } from './cart-tint.js';
 import { gamePageHref } from './catalog.js';
 import { el, icon, ICONS, verifiedBadge } from './dom.js';
-import { formatCount, tagLabel } from './format.js';
+import { cartCode, formatCount, tagLabel } from './format.js';
 
 /**
  * `eager` cards (the first row) load their cover at high priority, the rest lazily.
@@ -23,12 +23,12 @@ export function buildCart(game, eager) {
   const statsBox = el('span', { class: 'stats' });
   const link = el('a', { class: 'cart', href: gamePageHref(game.slug) },
     el('div', { class: 'cart-shell' },
-      el('div', { class: 'cart-label' },
-        el('div', { class: 'cart-art' }, cover),
-        el('h2', { class: 'cart-title' }, game.title),
-        el('div', { class: 'cart-foot' },
-          el('p', { class: 'cart-by' }, `by ${game.creator.name}`),
-          game.verifiedOnChromatic ? verifiedBadge('cart-flag', 'Verified') : null))),
+      el('div', { class: 'cart-label', 'data-code': cartCode(game.slug) },
+        el('div', { class: 'cart-art' }, cover))),
+    el('h2', { class: 'cart-title' }, game.title),
+    el('div', { class: 'cart-foot' },
+      el('p', { class: 'cart-by' }, `by ${game.creator.name}`),
+      game.verifiedOnChromatic ? verifiedBadge('cart-flag', 'Verified') : null),
     el('div', { class: 'cart-meta' },
       el('span', { class: 'cart-tags' }, game.tags.map(tagLabel).join(' · ')),
       statsBox));

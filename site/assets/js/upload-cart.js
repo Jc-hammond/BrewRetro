@@ -3,10 +3,11 @@
 // writes the label, and sending stamps it. It is a preview only (aria-hidden in the page): the
 // steps themselves carry everything it shows.
 import { clearTint, tintCart } from './cart-tint.js';
-import { tagLabel } from './format.js';
+import { cartCode, tagLabel } from './format.js';
 
 const $ = (id) => document.getElementById(id);
 const cart = $('cart');
+const label = $('cart-label');
 const coverImage = $('cart-cover');
 const screenText = $('cart-screen');
 const titleText = $('cart-title');
@@ -40,6 +41,7 @@ function setState(state) {
 
 /** What the label says. Empty values show the placeholder the library would never show. */
 export function setCartLabel({ title, by, tags, verified }) {
+  label.dataset.code = cartCode(title);
   titleText.textContent = title || 'Your game';
   titleText.classList.toggle('is-placeholder', !title);
   byText.textContent = `by ${by || 'you'}`;

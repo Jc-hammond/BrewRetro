@@ -131,9 +131,23 @@ def shell_from_pixels(rgba: bytes) -> Optional[RGB]:
         return None
     top = weight.index(max(weight))
     hue = round((math.degrees(math.atan2(ys[top], xs[top])) + 360) % 360)
-    lightness = 0.44 if 40 <= hue <= 190 else 0.52
-    r, g, b = colorsys.hls_to_rgb(hue / 360, lightness, 0.58)
+    # shellLightness and SATURATION in cart-tint.js
+    lightness = 0.52 if 20 <= hue < 70 else 0.42 if 70 <= hue <= 190 else 0.55
+    r, g, b = colorsys.hls_to_rgb(hue / 360, lightness, 0.80)
     return (round(r * 255), round(g * 255), round(b * 255))
+
+
+GREY_SHELL = (0x9C, 0x9B, 0xA1)  # cart-tint.js GREY_SHELL: the original handheld's grey
+
+
+def is_grey_cart(key: str) -> bool:
+    """About one game in four comes in the original grey: cart-tint.js isGreyCart."""
+    if not key:
+        return False
+    n = 0
+    for ch in key:
+        n = (n * 31 + ord(ch)) & 0xFFFFFFFF
+    return (n // 17) % 4 == 2
 
 
 def fallback_shell(key: str) -> RGB:
@@ -231,7 +245,10 @@ def game_card(cover: Optional[bytes], slug: str) -> bytes:
             pixels = decode_png(cover)
         except PngError:
             pixels = None
-    shell = (shell_from_pixels(pixels[2]) if pixels else None) or fallback_shell(slug)
+    if is_grey_cart(slug):
+        shell = GREY_SHELL
+    else:
+        shell = (shell_from_pixels(pixels[2]) if pixels else None) or fallback_shell(slug)
     c = Canvas(CARD_WIDTH, CARD_HEIGHT, PAGE)
     unit = 3
     label = (66 + 39, 36 + 75, 66 + 39 + 480, 36 + 75 + 432)  # 480 x 432: a 160 x 144 cover at 3x

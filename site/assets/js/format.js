@@ -61,3 +61,13 @@ export function tagLabel(tag) {
   if (tag === 'rpg') return 'RPG';
   return tag.charAt(0).toUpperCase() + tag.slice(1);
 }
+
+/**
+ * The product code printed up the side of a cartridge label, made from the game's title or URL
+ * name: "Fathom Run" -> "CGB-FTHM". The first letter, then consonants, four letters in all.
+ */
+export function cartCode(text) {
+  const letters = String(text || '').toUpperCase().replace(/[^A-Z]/g, '');
+  const code = (letters.charAt(0) + letters.slice(1).replace(/[AEIOU]/g, '') + letters.slice(1)).slice(0, 4);
+  return `CGB-${code.padEnd(4, 'X')}`;
+}

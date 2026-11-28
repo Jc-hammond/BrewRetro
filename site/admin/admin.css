@@ -573,10 +573,6 @@
 .shelf-preview { display: grid; gap: 16px; margin-bottom: 8px; }
 @media (min-width: 560px) { .shelf-preview { grid-template-columns: 188px minmax(0, 1fr); gap: 24px; align-items: start; } }
 .shelf-preview .cart-preview { width: min(100%, 188px); justify-self: center; }
-@media (hover: hover) {
-  .cart-preview:hover { --pins: initial; transform: none; filter: drop-shadow(0 4px 0 var(--cart-edge)); }
-}
-.cart-preview:active { transform: none; filter: drop-shadow(0 4px 0 var(--cart-edge)); }
 
 /* The URL name: the fixed start of the address and the editable end, in one box. */
 .url-field { margin: 0; }

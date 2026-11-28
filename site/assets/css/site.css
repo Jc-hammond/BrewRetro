@@ -422,55 +422,142 @@ kbd {
 
 /* ----- The cartridge: a game card, cover as label art ----- */
 
+/* A handheld cartridge seen from the front, and its caption (title, creator, tags, counters)
+   printed under it. The shell is a size container, so everything on it is in cqi and scales
+   with the cart, from the 104px dock cart up; its padding is in % of the width for the same
+   reason. */
 .cart {
   display: block;
-  color: var(--label-ink);
+  color: var(--ink);
   text-decoration: none;
-  filter: drop-shadow(0 4px 0 var(--cart-edge));
-  transition: transform 110ms ease, filter 110ms ease;
   -webkit-tap-highlight-color: transparent;
 }
 .cart:focus-visible { outline-offset: 5px; border-radius: 10px; }
 /* A tinted cartridge: cart-tint.js takes --shell from the cover art, and the plastic's darker
-   parts (ridges, the label's recess, the edge it stands on) are mixed from it. */
+   parts (ridges, recesses, the edge it stands on) are mixed from it. */
 .cart[data-tint] {
   --cart: var(--shell);
   --cart-ridge: color-mix(in oklab, var(--shell), #000 30%);
   --cart-edge: color-mix(in oklab, var(--shell), #000 52%);
 }
+/* The original grey (cart-tint.js picks about one game in four): solid plastic, as the first
+   handheld's cartridges were, so nothing shows through. */
+.cart[data-tint="grey"] .cart-shell {
+  --plastic: var(--cart);
+  --glow: transparent;
+  --recess: color-mix(in oklab, var(--cart), #000 13%);
+}
 .cart-shell {
+  /* see-through plastic, and the light coming back through it from inside, so the colour stays
+     bright over a dark page */
+  --plastic: color-mix(in oklab, var(--cart) 50%, transparent);
+  --glow: color-mix(in oklab, color-mix(in oklab, var(--cart), #fff 8%) 34%, transparent);
+  --recess: color-mix(in oklab, color-mix(in oklab, var(--cart), #000 13%) 62%, transparent);
+  position: relative;
+  z-index: 0;
   display: block;
-  padding: 22px 10px 12px;
-  border-radius: 7px 0 12px 12px;
-  /* the cut corner, top right */
-  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
-  /* grip ridges at the top */
-  background:
-    repeating-linear-gradient(to bottom, var(--cart-ridge) 0 2px, transparent 2px 5px) 50% 5px / 46% 12px no-repeat,
-    var(--cart);
+  container-type: inline-size;
+  padding: 28% 12% 17%;
+  /* the plastic's thickness, showing under it; the cut corner is drawn on ::before, so the
+     shadow follows it */
+  filter: drop-shadow(0 4px 0 var(--cart-edge));
+  transition: transform 110ms ease, filter 110ms ease;
 }
-/* The insert arrow moulded under the label (--pins lights it on hover). */
-.cart-shell::after {
+/* The plastic: the cut corner top right, grip ridges either side of the plate, light from
+   above, and the insert arrow under the label (--pins lights it on hover). It is a little
+   translucent, like the clear carts: the circuit board inside shows through, its chips behind
+   the plate and its gold contacts along the bottom. */
+.cart-shell::before {
   content: "";
-  display: block;
-  width: 16px;
-  height: 9px;
-  margin: 11px auto 0;
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
-  background: var(--pins, var(--cart-ridge));
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 2cqi 0 3.5cqi 3.5cqi;
+  clip-path: polygon(0 0, calc(100% - 4.5cqi) 0, 100% 4.5cqi, 100% 100%, 0 100%);
+  background:
+    conic-gradient(from -45deg at 50% 100%, var(--pins, var(--cart-ridge)) 90deg, transparent 0)
+      50% calc(100% - 5.5cqi) / 10cqi 5cqi no-repeat,
+    repeating-linear-gradient(to bottom, var(--cart-ridge) 0 1cqi, rgb(255 255 255 / 16%) 1cqi 1.4cqi, transparent 1.4cqi 3cqi)
+      0 7.5cqi / 9cqi 11.4cqi no-repeat,
+    repeating-linear-gradient(to bottom, var(--cart-ridge) 0 1cqi, rgb(255 255 255 / 16%) 1cqi 1.4cqi, transparent 1.4cqi 3cqi)
+      100% 7.5cqi / 9cqi 11.4cqi no-repeat,
+    linear-gradient(to bottom, rgb(255 255 255 / 14%), transparent 35%, rgb(0 0 0 / 8%)),
+    linear-gradient(var(--plastic), var(--plastic)),
+    /* the board: two chips, the contacts, and the board itself */
+    /* (faint, so the board shades the plastic rather than turning a yellow cart olive) */
+    linear-gradient(rgb(12 12 14 / 50%), rgb(12 12 14 / 50%)) 30% 8cqi / 24cqi 12cqi no-repeat,
+    linear-gradient(rgb(12 12 14 / 50%), rgb(12 12 14 / 50%)) 72% 9cqi / 14cqi 9cqi no-repeat,
+    repeating-linear-gradient(to right, #e0b84a 0 2cqi, transparent 2cqi 3.2cqi) 50% 100% / 66cqi 5cqi no-repeat,
+    linear-gradient(rgb(16 56 34 / 32%), rgb(16 56 34 / 32%)) 50% 100% / 78cqi calc(100% - 5cqi) no-repeat,
+    linear-gradient(var(--glow), var(--glow));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 22%),
+    inset 0.8cqi 0 0 rgb(255 255 255 / 9%),
+    inset -0.8cqi 0 0 rgb(0 0 0 / 10%),
+    inset 0 -1.2cqi 0 rgb(0 0 0 / 12%);
 }
-/* The label sits in a recess: art edge to edge, the title on the paper under it. */
+/* The maker's mark, moulded into a recessed plate across the top. */
+.cart-shell::after {
+  content: "BREW RETRO";
+  position: absolute;
+  left: 50%;
+  top: 4.5cqi;
+  width: 74cqi;
+  height: 17cqi;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  border-radius: 6cqi;
+  background: var(--recess);
+  box-shadow:
+    inset 0 1cqi 0 rgb(0 0 0 / 16%),
+    inset 0 -0.6cqi 0 rgb(255 255 255 / 14%);
+  color: color-mix(in oklab, var(--cart), #000 36%);
+  font-family: var(--display);
+  font-size: 6.4cqi;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  text-indent: 0.16em; /* balances the tracking after the last letter */
+  text-shadow: 0 0.4cqi 0 rgb(255 255 255 / 20%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* The label, in a shallow recess: art across the middle and a paper strip each side, the
+   product code up the left one and "this side out" down the right. */
 .cart-label {
-  display: block;
-  border-radius: 3px;
+  display: grid;
+  grid-template-columns: 6.5cqi minmax(0, 1fr) 6.5cqi;
+  align-items: center;
+  padding: 2.2cqi 0 4.5cqi;
+  border-radius: 1.6cqi;
   background: var(--label);
-  box-shadow: 0 0 0 3px var(--cart-ridge);
-  overflow: hidden;
+  box-shadow:
+    0 0 0 1.3cqi var(--recess),
+    0 -0.7cqi 0 1.3cqi color-mix(in oklab, var(--cart), #000 26%);
 }
+.cart-label::before,
+.cart-label::after {
+  justify-self: center;
+  max-height: 100%;
+  overflow: hidden;
+  color: var(--label-muted);
+  font-family: var(--mono);
+  /* cqw, not cqi: in vertical text the inline axis is the height, which is not measured */
+  font-size: 3cqw;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+}
+.cart-label::before { content: attr(data-code); transform: rotate(180deg); }
+.cart-label::after { content: "THIS SIDE OUT"; }
 .cart-art {
   position: relative;
   display: block;
   aspect-ratio: 10 / 9;
+  border-radius: 0.6cqi;
   background: var(--screen);
   overflow: hidden;
 }
@@ -487,12 +574,11 @@ kbd {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 2em;
-  margin: 8px 8px 3px;
+  margin: 14px 2px 4px;
   font-size: 1.12rem;
   line-height: 1;
 }
-.cart-foot { display: flex; align-items: center; gap: 6px; min-height: 1.1rem; padding: 0 8px 8px; }
+.cart-foot { display: flex; align-items: center; gap: 6px; min-height: 1.1rem; padding: 0 2px; }
 .cart-by {
   display: block;
   flex: 1;
@@ -501,7 +587,7 @@ kbd {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--label-muted);
+  color: var(--muted);
   font-family: var(--mono);
   font-size: 0.7rem;
 }
@@ -522,13 +608,13 @@ kbd {
 }
 .cart-flag svg { width: 11px; height: 11px; }
 
-/* What's printed under the slot: tags and the counters. Always one line tall. */
+/* Under the title: tags and the counters. Always one line tall. */
 .cart-meta {
   display: flex;
   justify-content: space-between;
   gap: 8px;
   min-height: 1.5em;
-  margin-top: 10px;
+  margin-top: 4px;
   padding: 0 2px;
   color: var(--muted);
   font-family: var(--mono);
@@ -541,10 +627,12 @@ kbd {
 .stat { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
 .stat svg { width: 10px; height: 10px; fill: currentColor; color: var(--muted); }
 
+/* Only a cartridge that is a link lifts off the shelf; previews stay put. */
 @media (hover: hover) {
-  .cart:hover { --pins: var(--label); transform: translateY(-5px); filter: drop-shadow(0 9px 0 var(--cart-edge)); }
+  a.cart:hover { --pins: var(--label); }
+  a.cart:hover .cart-shell { transform: translateY(-5px); filter: drop-shadow(0 9px 0 var(--cart-edge)); }
 }
-.cart:active { transform: translateY(2px); filter: drop-shadow(0 1px 0 var(--cart-edge)); }
+a.cart:active .cart-shell { transform: translateY(2px); filter: drop-shadow(0 1px 0 var(--cart-edge)); }
 
 /* Loading: blank cartridges in exactly the real geometry. */
 .cart.is-blank { pointer-events: none; }
@@ -556,11 +644,11 @@ kbd {
   width: 78%;
   height: 0.8em;
   border-radius: 2px;
-  background: var(--sunk);
+  background: var(--line);
 }
 .is-blank .cart-by::before { width: 50%; height: 0.7em; margin-top: 0.2em; }
 @media (prefers-reduced-motion: no-preference) {
-  .is-blank .cart-shell { animation: blink 1.4s steps(2, jump-none) infinite; }
+  .cart.is-blank { animation: blink 1.4s steps(2, jump-none) infinite; }
 }
 @keyframes blink { from { opacity: 1; } to { opacity: 0.6; } }
 
@@ -1243,10 +1331,6 @@ a.tag:hover { background: var(--sunk); }
 /* The preview cartridge: the library's .cart, sized by its own width so a 104px cart and a 248px
    one keep the library's proportions. It is not a link, so it does not lift on hover. */
 .cart-preview { position: relative; container-type: inline-size; }
-@media (hover: hover) {
-  .dock .cart:hover { --pins: initial; transform: none; filter: drop-shadow(0 4px 0 var(--cart-edge)); }
-}
-.dock .cart:active { transform: none; filter: drop-shadow(0 4px 0 var(--cart-edge)); }
 .cart-preview .cart-title { font-size: clamp(0.8rem, 9cqi, 1.5rem); }
 .cart-preview .cart-by { font-size: clamp(0.55rem, 5.6cqi, 0.8rem); }
 .cart-preview .cart-meta { font-size: clamp(0.55rem, 5.2cqi, 0.75rem); }
@@ -1330,12 +1414,15 @@ a.tag:hover { background: var(--sunk); }
   left: 50%; top: 16px;
   width: 64px; height: 52px;
   margin-left: -32px;
-  border-radius: 3px 0 6px 6px;
-  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  border-radius: 2px 0 4px 4px;
+  clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 0 100%);
+  /* the library cart in miniature: maker's plate with grips either side, label with its art */
   background:
-    linear-gradient(var(--screen), var(--screen)) 50% 13px / 56% 20px no-repeat,
-    linear-gradient(var(--label), var(--label)) 50% 10px / 76% 34px no-repeat,
-    repeating-linear-gradient(to bottom, var(--cart-ridge) 0 1px, transparent 1px 3px) 50% 2px / 40% 6px no-repeat,
+    linear-gradient(var(--screen), var(--screen)) 50% 18px / 60% 22px no-repeat,
+    linear-gradient(var(--label), var(--label)) 50% 16px / 76% 28px no-repeat,
+    linear-gradient(var(--cart-ridge), var(--cart-ridge)) 50% 3px / 70% 9px no-repeat,
+    repeating-linear-gradient(to bottom, var(--cart-ridge) 0 1px, transparent 1px 3px) 0 4px / 6px 8px no-repeat,
+    repeating-linear-gradient(to bottom, var(--cart-ridge) 0 1px, transparent 1px 3px) 100% 4px / 6px 8px no-repeat,
     var(--cart);
   transition: transform 160ms ease;
 }
@@ -1590,5 +1677,5 @@ a.tag:hover { background: var(--sunk); }
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-  .cart:hover, .cart:active { transform: none; }
+  a.cart:hover .cart-shell, a.cart:active .cart-shell { transform: none; }
 }

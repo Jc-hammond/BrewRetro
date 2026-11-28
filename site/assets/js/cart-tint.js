@@ -2,7 +2,8 @@
 // fixed plastic-like brightness so every shell holds the label and the ridges. A cover that is
 // mostly black or white (a few sprites on a dark screen) gets one of the handheld colours
 // instead, always the same one for the same game, so a shelf of dark covers is not all one
-// colour. site.css draws the rest from --shell on .cart[data-tint].
+// colour. About one game in four, picked by slug, comes in the original solid grey instead.
+// site.css draws the rest from --shell on .cart[data-tint].
 import { SHELLS } from './contract.js';
 
 const MAX_SIDE = 320; // covers are 160x144 pixel art, read whole: scaling it down drops thin lines
@@ -10,6 +11,19 @@ const HUES = 12; // hue buckets of 30 degrees
 const MIN_SHARE = 0.15; // of the pixels must be colourful for the cover to choose the shell
 // Midnight is left out: a near-black shell disappears on the dark page.
 const FALLBACKS = SHELLS.filter((s) => s.id !== 'midnight');
+
+// Bright, candy-coloured plastic, like the clear coloured carts.
+const SATURATION = 80;
+
+/**
+ * Greens and teals read brighter than blues at the same lightness, so they sit lower; oranges
+ * and yellows sit higher, or they go brown and olive.
+ */
+function shellLightness(hue) {
+  if (hue >= 20 && hue < 70) return 52;
+  if (hue >= 70 && hue <= 190) return 42;
+  return 55;
+}
 
 /** r, g, b in 0..255 to [hue 0..360, saturation 0..1, lightness 0..1]. */
 function hsl(r, g, b) {
@@ -36,16 +50,32 @@ export function shellFromPixels(data) {
   if (!total || colourful / total < MIN_SHARE) return '';
   const top = weight.indexOf(Math.max(...weight));
   const hue = Math.round((Math.atan2(y[top], x[top]) * 180 / Math.PI + 360) % 360);
-  // Yellows and greens read brighter than blues at the same lightness, so they sit a little lower.
-  const lightness = hue >= 40 && hue <= 190 ? 44 : 52;
-  return `hsl(${hue} 58% ${lightness}%)`;
+  return `hsl(${hue} ${SATURATION}% ${shellLightness(hue)}%)`;
+}
+
+/** A number from the text (a slug), the same every time. */
+function slugHash(key) {
+  let n = 0;
+  for (const ch of String(key || '')) n = (n * 31 + ch.codePointAt(0)) >>> 0;
+  return n;
 }
 
 /** One of the brighter handheld colours, chosen by the text (a slug), the same every time. */
 export function fallbackShell(key) {
-  let n = 0;
-  for (const ch of String(key || '')) n = (n * 31 + ch.codePointAt(0)) >>> 0;
-  return FALLBACKS[n % FALLBACKS.length].hex;
+  return FALLBACKS[slugHash(key) % FALLBACKS.length].hex;
+}
+
+// The original handheld's grey cartridge, solid rather than clear.
+export const GREY_SHELL = '#9c9ba1';
+const GREY_EVERY = 4; // about one game in four
+
+/**
+ * Whether a game comes in the original grey: picked by its slug, so it never changes, and
+ * independent of the cover. No slug (an upload not yet named) means no.
+ */
+export function isGreyCart(key) {
+  // (dividing by 17 first spreads the grey ones out along today's shelf)
+  return Boolean(key) && Math.floor(slugHash(key) / 17) % GREY_EVERY === 2;
 }
 
 function shellFromImage(img) {
@@ -62,9 +92,9 @@ function shellFromImage(img) {
   }
 }
 
-function setShell(cart, colour) {
+function setShell(cart, colour, kind = '') {
   cart.style.setProperty('--shell', colour);
-  cart.dataset.tint = '';
+  cart.dataset.tint = kind;
 }
 
 /** Back to the plain grey plastic. */
@@ -74,10 +104,15 @@ export function clearTint(cart) {
 }
 
 /**
- * Tint `cart` from its cover `img` now and each time the image loads; `key` picks the fallback
- * colour. A cover that fails to load leaves the fallback.
+ * Tint `cart` from its cover `img` now and each time the image loads; `key` (the slug) picks the
+ * fallback colour, or the original grey for about one game in four. A cover that fails to load
+ * leaves the fallback.
  */
 export function tintCart(cart, img, key) {
+  if (isGreyCart(key)) {
+    setShell(cart, GREY_SHELL, 'grey');
+    return;
+  }
   const apply = () => setShell(cart, shellFromImage(img) || fallbackShell(key));
   img.addEventListener('load', apply);
   img.addEventListener('error', () => setShell(cart, fallbackShell(key)));
