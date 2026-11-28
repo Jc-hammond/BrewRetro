@@ -2,6 +2,23 @@
   "version": 1,
   "games": [
     {
+      "slug": "last-light",
+      "title": "Last Light",
+      "description": "A short rooftop fighting game with three rival styles. Jab, kick, jump and guard through a three-bout arcade run. Easy and Hard modes, clear attack cues, full healing between fights, and unlimited retries.",
+      "creator": { "name": "Connor" },
+      "tags": ["action", "arcade"],
+      "addedAt": "2026-11-28",
+      "rom": {
+        "path": "games/last-light/last-light.gbc",
+        "sizeBytes": 131072,
+        "sha256": "d28562c7e80fb7de4ca74aa955e0736d5becefd472facc3b57e49b4df08fab83",
+        "cgb": "only"
+      },
+      "cover": "games/last-light/cover.png",
+      "verifiedOnChromatic": false,
+      "concept": "An original Game Boy Color rooftop fighter with readable attacks and a forgiving arcade run. Built with GB Studio and original combat code and pixel art."
+    },
+    {
       "slug": "first-light",
       "title": "First Light",
       "description": "Fan of Destiny thing",
