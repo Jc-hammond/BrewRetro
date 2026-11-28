@@ -2,6 +2,23 @@
   "version": 1,
   "games": [
     {
+      "slug": "oathfall",
+      "title": "Oathfall",
+      "description": "A full fantasy RPG for the Game Boy Color: SRD 5.1 rules, every d20 roll on screen, a party of four, three acts, three endings. When the Oathstone beneath Thornwick cracks, your road leads through elven woods, dwarven halls and ash dunes to what the Founders chained below.",
+      "creator": { "name": "AlexLunder", "url": "https://x.com/AlexLunder" },
+      "tags": ["rpg"],
+      "addedAt": "2026-11-28",
+      "rom": {
+        "path": "games/oathfall/oathfall.gbc",
+        "sizeBytes": 1048576,
+        "sha256": "9feb5f8967a0738adf0d74411c2901700d8795f453c78ee65bcfd0f0c25b60d2",
+        "cgb": "enhanced"
+      },
+      "cover": "games/oathfall/cover.png",
+      "verifiedOnChromatic": false,
+      "concept": "A tabletop fantasy RPG squeezed onto a Game Boy Color: SRD 5.1 rules run under the hood, and every d20 roll, save and skill check is shown on screen, so players see why things happen. A party of four crosses a small hand-drawn world in short acts, with turn-based battles, light puzzles and talks where a failed roll changes the story instead of ending it. The theme is oaths: nine ancient vows hold the land together, and what everyone calls protection turns out to be a chain. Which oaths you keep or break decides the ending."
+    },
+    {
       "slug": "last-light",
       "title": "Last Light",
       "description": "A short rooftop fighting game with three rival styles. Jab, kick, jump and guard through a three-bout arcade run. Easy and Hard modes, clear attack cues, full healing between fights, and unlimited retries.",
