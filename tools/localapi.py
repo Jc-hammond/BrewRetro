@@ -475,7 +475,7 @@ class LocalApi:
         raw_len = req.headers.get("Content-Length")
         length = int(raw_len) if raw_len is not None and raw_len.strip().isdigit() else -1
         if length < 0 or length > SUBMISSION_BODY_MAX:
-            raise ApiError(413, "too_large", "The upload is too big. The limit is 3 MiB in total.", close=True)
+            raise ApiError(413, "too_large", "The upload is too big. The limit is 5 MiB in total.", close=True)
         body = req.read(length)
 
         # 2. Rate limit (counted only when a submission is stored).

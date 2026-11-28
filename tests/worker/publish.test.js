@@ -292,7 +292,7 @@ export default function register({
     eq(r.status, 200);
   });
 
-  test('bytesToBase64 and its chunked-btoa fallback give the same text as one btoa, at every chunk edge and 2 MiB', () => {
+  test('bytesToBase64 and its chunked-btoa fallback give the same text as one btoa, at every chunk edge and 4 MiB', () => {
     const one = (bytes) => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
     const random = (n) => { const b = new Uint8Array(n); for (let i = 0; i < n; i += 65536) crypto.getRandomValues(b.subarray(i, i + 65536)); return b; };
     for (const n of [0, 1, 2, 3, 4, 24575, 24576, 24577, 49152, 100000]) {
@@ -300,11 +300,11 @@ export default function register({
       eq(W.bytesToBase64(b), one(b), String(n));
       eq(W.chunkedBase64(b), one(b), 'chunked ' + n);
     }
-    const big = random(2 * 1024 * 1024);
+    const big = random(4 * 1024 * 1024);
     for (const encode of [W.bytesToBase64, W.chunkedBase64]) {
       const t = performance.now();
       const text = encode(big);
-      console.log(`${encode.name}: 2 MiB in ${(performance.now() - t).toFixed(1)} ms`);
+      console.log(`${encode.name}: 4 MiB in ${(performance.now() - t).toFixed(1)} ms`);
       eq(text.length, 4 * Math.ceil(big.length / 3));
       assert(same(Uint8Array.from(atob(text), (c) => c.charCodeAt(0)), big), 'round trip');
     }

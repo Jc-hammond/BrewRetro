@@ -189,7 +189,7 @@ single field is at fault.
 Other `/api/` paths: 404 `not_found`. Wrong method: 405 `method_not_allowed` with `Allow`.
 Unexpected failures: 500 `internal` with a generic message (details go to the log).
 
-**Submissions**, checked in this order: `Content-Length` missing or over 3 MiB → 413 `too_large`
+**Submissions**, checked in this order: `Content-Length` missing or over 5 MiB → 413 `too_large`
 (body not read); `SUBMISSIONS` unbound → 503 `storage_unavailable`; 10 accepted submissions per
 client per UTC day → 429 `rate_limited` (a signed-in admin's `POST /api/admin/submissions` is the
 same upload without this limit or its counter; the upload page retries there after a 429); unparsable multipart → 400 `invalid_field`; honeypot
@@ -553,7 +553,7 @@ sits in a named constant block that points at the others; change them together.
 |---|---|
 | Slug pattern and 48-character limit, tag list | `tools/rules.py`, `site/_worker.js`, `site/assets/js/contract.js`, `site/play/config.js` (slug) |
 | Upload field limits (title 60, description 280, how to play 160, creator name 40, URLs 200, license 40, concept 600, email 120) and text rules | `site/_worker.js` (`validateMeta`, `CONTROLS_MAX`), `tools/submission.py` (`check_meta`), `tools/rules.py` (`CONTROLS_MAX`, also the catalog rule in `validate.py`), `site/assets/js/contract.js` (`FIELD_LIMITS`), the `maxlength` attributes in `site/upload.html`; `tests/test_localapi.py` checks the 160 agrees |
-| Upload ROM (32 KiB–2 MiB, power of two, header) and cover (160x144 PNG, 200 KB) | `tools/rules.py` + `tools/submission.py`, `site/_worker.js`, `site/assets/js/contract.js` + `romcheck.js` |
+| Upload ROM (32 KiB–4 MiB, power of two, header) and cover (160x144 PNG, 200 KB) | `tools/rules.py` + `tools/submission.py`, `site/_worker.js`, `site/assets/js/contract.js` + `romcheck.js` |
 | Nintendo logo bytes | `tools/gbrom.py`, `site/_worker.js`, `site/assets/js/romcheck.js` |
 | Voter id format | `tools/rules.py`, `site/_worker.js`, `site/assets/js/contract.js`, `site/play/config.js` |
 | Rate limits, queue size, body limits, admin token length | `tools/rules.py`, `site/_worker.js` |
@@ -572,7 +572,7 @@ sits in a named constant block that points at the others; change them together.
 | The game page's head (markers, tags, JSON-LD, escaping, card size) | `site/_worker.js` ("Game page previews"), `tools/pagemeta.py`; both run `tests/page-meta-cases.json` |
 | Cartridge colour from a cover, the wordmark, the shell colours | `site/assets/js/cart-tint.js`, the header SVG and `site/assets/js/contract.js` (sources), `tools/cards.py` (copies, for the cards) |
 
-The catalog rules (8 MiB ROMs, `http:` links) are deliberately looser than the upload rules (2 MiB, `https:` only).
+The catalog rules (8 MiB ROMs, `http:` links) are deliberately looser than the upload rules (4 MiB, `https:` only).
 
 ## Owner tools
 

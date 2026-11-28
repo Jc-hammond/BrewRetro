@@ -77,7 +77,7 @@ class SubmitTests(ApiServerCase):
 
     def test_too_large_and_missing_length(self):
         status, h, body = self.raw("POST", "/api/submissions", headers={
-            "Content-Length": str(3 * 1024 * 1024 + 1), "Content-Type": "multipart/form-data; boundary=x"})
+            "Content-Length": str(5 * 1024 * 1024 + 1), "Content-Type": "multipart/form-data; boundary=x"})
         self.assertEqual(status, 413)
         self.assertEqual(err(json.loads(body)), ("too_large", None))
         # no Content-Length at all (chunked)
@@ -93,7 +93,7 @@ class SubmitTests(ApiServerCase):
 
     def test_body_at_exactly_the_limit_is_read(self):
         ctype, body = multipart([("meta", b"[]", None)])
-        body = body + b"\r\n" * ((3 * 1024 * 1024 - len(body)) // 2)  # epilogue padding is legal
+        body = body + b"\r\n" * ((5 * 1024 * 1024 - len(body)) // 2)  # epilogue padding is legal
         status, _, data = self.call("POST", "/api/submissions", token=None, body=body,
                                     headers={"Content-Type": ctype})
         self.assertEqual(status, 400)
@@ -221,18 +221,18 @@ class SubmitTests(ApiServerCase):
                 self.assertIn(needle, data["error"]["message"])
         status, _, data = self.submit(omit=("rom",))
         self.assertEqual(err(data), ("invalid_rom", "rom"))
-        # a 2 MiB ROM is accepted (largest allowed; body stays under 3 MiB)
-        status, _, data = self.submit(rom=make_rom(seed=4, size=2 * 1024 * 1024))
+        # a 4 MiB ROM is accepted (largest allowed; body stays under 5 MiB)
+        status, _, data = self.submit(rom=make_rom(seed=4, size=4 * 1024 * 1024))
         self.assertEqual(status, 201, data)
 
-    def test_rom_over_2_mib_rejected_even_though_the_catalog_allows_it(self):
-        # A 4 MiB ROM cannot fit under the 3 MiB body guard, so check the shared rule directly.
-        rom = make_rom(seed=3, size=4 * 1024 * 1024)
+    def test_rom_over_4_mib_rejected_even_though_the_catalog_allows_it(self):
+        # An 8 MiB ROM cannot fit under the 5 MiB body guard, so check the shared rule directly.
+        rom = make_rom(seed=3, size=8 * 1024 * 1024)
         self.assertEqual(localapi.check_rom.__module__, "submission")
         with self.assertRaises(submission.SubmissionError) as cm:
             submission.check_rom(rom)
         self.assertEqual((cm.exception.code, cm.exception.field), ("invalid_rom", "rom"))
-        self.assertIn("2 MiB", cm.exception.message)
+        self.assertIn("4 MiB", cm.exception.message)
         self.assertTrue(gbrom.parse_rom(rom, filename="a.gbc").accepted)
 
     def test_cover_rules(self):

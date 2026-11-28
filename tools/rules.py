@@ -23,9 +23,9 @@ COVER_HEIGHT = 144
 
 # Submissions. Must match the constants at the top of site/_worker.js and the limits in
 # site/assets/js/romcheck.js and site/assets/js/upload.js.
-SUBMISSION_BODY_MAX = 3 * 1024 * 1024
+SUBMISSION_BODY_MAX = 5 * 1024 * 1024
 SUBMISSION_ROM_MIN = 32 * 1024
-SUBMISSION_ROM_MAX = 2 * 1024 * 1024
+SUBMISSION_ROM_MAX = 4 * 1024 * 1024
 SUBMISSION_COVER_MAX = 200 * 1024
 URL_MAX = 200
 EMAIL_MAX = 120

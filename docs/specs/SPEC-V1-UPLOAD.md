@@ -34,7 +34,7 @@ tools/**, tests/*.py, README.md, .gitignore            TOOLS session
 ## Limits and validation (identical in browser, worker, and Python)
 
 ROM:
-- size is a power of two, 32 KiB (32768) to 2 MiB (2097152) inclusive, and equals
+- size is a power of two, 32 KiB (32768) to 4 MiB (4194304) inclusive, and equals
   `32768 << header[0x148]`
 - Nintendo logo bytes at 0x104–0x133 are correct
 - header checksum at 0x14D is correct (`x = 0; for i in 0x134..0x14C: x = (x - b[i] - 1) & 0xFF`)
@@ -74,7 +74,7 @@ Unknown `/api/` paths → 404 `not_found`; wrong method → 405 `method_not_allo
 the fields above), `website` (honeypot text field).
 
 Order of checks and results:
-1. `Content-Length` missing or over 3 MiB → 413 `too_large` (do not read the body).
+1. `Content-Length` missing or over 5 MiB → 413 `too_large` (do not read the body).
 2. Per-client rate limit: at most 10 accepted submissions per UTC day per client → 429 `rate_limited`.
    `POST /api/admin/submissions` (admin token or sign-in) is the same upload without this limit.
    Client = `CF-Connecting-IP`; store only a SHA-256 of `ip + day` in the key, never the raw IP.

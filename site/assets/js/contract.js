@@ -94,7 +94,7 @@ export const ASSET_VERSION_LENGTH = 12;
 
 /** ROM and cover rules for submissions. */
 export const MIN_ROM_BYTES = 32 * 1024;
-export const MAX_ROM_BYTES = 2 * 1024 * 1024;
+export const MAX_ROM_BYTES = 4 * 1024 * 1024;
 export const MAX_COVER_BYTES = 200 * 1024;
 export const SCREEN_WIDTH = 160;
 export const SCREEN_HEIGHT = 144;

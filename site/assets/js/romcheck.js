@@ -38,7 +38,7 @@ export function checkRomSize(size) {
   if (size > MAX_ROM_BYTES) {
     return {
       code: 'too_large',
-      message: `This file is ${formatBytes(size)}. Games can be at most 2 MB.`,
+      message: `This file is ${formatBytes(size)}. Games can be at most 4 MB.`,
     };
   }
   if (size < MIN_ROM_BYTES) {
@@ -50,7 +50,7 @@ export function checkRomSize(size) {
   if (!isPowerOfTwo(size)) {
     return {
       code: 'bad_size',
-      message: `This file is ${formatBytes(size)}, which is not a size a Game Boy cartridge can have (32 KB, 64 KB, 128 KB and so on up to 2 MB). It may be incomplete or have extra data on the end.`,
+      message: `This file is ${formatBytes(size)}, which is not a size a Game Boy cartridge can have (32 KB, 64 KB, 128 KB and so on up to 4 MB). It may be incomplete or have extra data on the end.`,
     };
   }
   return null;

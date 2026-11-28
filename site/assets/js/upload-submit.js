@@ -28,7 +28,7 @@ let sending = false;
 export const isSending = () => sending;
 
 const ERROR_TEXT = {
-  too_large: 'Your files are too big to send together. The ROM can be at most 2 MB.',
+  too_large: 'Your files are too big to send together. The ROM can be at most 4 MB.',
   rate_limited: 'You have sent the most submissions allowed for one day. Please try again tomorrow.',
   duplicate: 'This exact ROM is already in the library or waiting for review. If you have changed your game, submit the new build.',
   queue_full: 'Lots of games are waiting for review right now, so we are not taking new ones for the moment. Please try again in a few days.',

@@ -83,8 +83,8 @@ export default function register({
     assert(mail.text.includes('A new version of a live game (old-game)'), mail.text);
   });
 
-  test('413 too_large when Content-Length is missing, bad or over 3 MiB (body untouched)', async () => {
-    for (const cl of [null, 3145729, 'abc', -1]) {
+  test('413 too_large when Content-Length is missing, bad or over 5 MiB (body untouched)', async () => {
+    for (const cl of [null, 5242881, 'abc', -1]) {
       const { env, clock } = makeEnv();
       const req = await submitRequest({ contentLength: cl });
       let read = false;
@@ -94,7 +94,7 @@ export default function register({
       eq(env.SUBMISSIONS.calls.length, 0, 'no KV');
     }
     const { env, clock } = makeEnv();
-    const req = await submitRequest({ contentLength: 3145728 }); // exactly 3 MiB is allowed past the guard
+    const req = await submitRequest({ contentLength: 5242880 }); // exactly 5 MiB is allowed past the guard
     eq((await call(req, env, { clock })).status, 201);
   });
 
@@ -181,7 +181,7 @@ export default function register({
       [makeRom({ size: 65536, sizeCode: 0 }), /0x148|header/i],
       [new Uint8Array(40000), /power-of-two/i],
       [new Uint8Array(16384), /power-of-two/i],
-      [new Uint8Array(2097152 + 65536), /power-of-two/i],
+      [new Uint8Array(4194304 + 65536), /power-of-two/i],
     ];
     for (const [rom, re] of cases) {
       const r = await call(await submitRequest({ rom }), env, { clock });

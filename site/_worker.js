@@ -76,9 +76,9 @@
 // site/assets/js/romcheck.js + upload.js; the tag list and slug rule also site/assets/js/catalog.js.
 // ---------------------------------------------------------------------------------------------
 
-const MAX_BODY_BYTES = 3 * 1024 * 1024; // 3 MiB
+const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MiB: a 4 MiB ROM, the cover and the details
 const ROM_MIN_BYTES = 32768;
-const ROM_MAX_BYTES = 2097152;
+const ROM_MAX_BYTES = 4194304; // 4 MiB
 const COVER_MAX_BYTES = 200 * 1024; // "200 KB"
 const COVER_WIDTH = 160;
 const COVER_HEIGHT = 144;
@@ -616,10 +616,10 @@ export function validateRomBytes(bytes) {
   const size = bytes.length;
   const isPow2 = size > 0 && (size & (size - 1)) === 0;
   if (!isPow2 || size < ROM_MIN_BYTES || size > ROM_MAX_BYTES) {
-    return { ok: false, rule: 'size', message: `The ROM must be a power-of-two size from 32 KiB to 2 MiB; this file is ${size} bytes.` };
+    return { ok: false, rule: 'size', message: `The ROM must be a power-of-two size from 32 KiB to 4 MiB; this file is ${size} bytes.` };
   }
   const sizeCode = bytes[0x148];
-  if (sizeCode > 6 || (ROM_MIN_BYTES << sizeCode) !== size) {
+  if (sizeCode > 7 || (ROM_MIN_BYTES << sizeCode) !== size) {
     return { ok: false, rule: 'size_code', message: `The ROM size in the header (byte 0x148 = 0x${sizeCode.toString(16).padStart(2, '0')}) does not match the file size of ${size} bytes.` };
   }
   for (let i = 0; i < NINTENDO_LOGO.length; i++) {
@@ -1377,7 +1377,7 @@ async function handleSubmit(request, env, ctx, deps, { admin = false } = {}) {
   const lenHeader = request.headers.get('Content-Length');
   const len = lenHeader !== null && /^\d+$/.test(lenHeader.trim()) ? Number(lenHeader.trim()) : NaN;
   if (!Number.isFinite(len) || len > MAX_BODY_BYTES) {
-    throw new ApiError(413, 'too_large', 'The upload is too large or its size is unknown. The limit is 3 MiB in total.');
+    throw new ApiError(413, 'too_large', 'The upload is too large or its size is unknown. The limit is 5 MiB in total.');
   }
 
   const kv = env.SUBMISSIONS;
@@ -1421,7 +1421,7 @@ async function handleSubmit(request, env, ctx, deps, { admin = false } = {}) {
   const romPart = form.get('rom');
   if (!isFile(romPart)) throw new ApiError(400, 'invalid_rom', 'Attach the ROM as a .gbc file.', 'rom');
   if (romPart.size > ROM_MAX_BYTES || romPart.size < ROM_MIN_BYTES) {
-    throw new ApiError(400, 'invalid_rom', `The ROM must be a power-of-two size from 32 KiB to 2 MiB; this file is ${romPart.size} bytes.`, 'rom');
+    throw new ApiError(400, 'invalid_rom', `The ROM must be a power-of-two size from 32 KiB to 4 MiB; this file is ${romPart.size} bytes.`, 'rom');
   }
   const romBuf = await romPart.arrayBuffer();
   const romCheck = validateRomBytes(new Uint8Array(romBuf));
@@ -2080,7 +2080,7 @@ function checkEdit(text, out, change) {
   if (JSON.stringify(JSON.parse(out)) !== want) throw new CatalogShapeError('the edit did not produce the intended catalog');
 }
 
-// A 2 MiB ROM must encode inside the ~10 ms CPU budget. Native Uint8Array#toBase64 takes well
+// A 4 MiB ROM must encode inside the ~10 ms CPU budget. Native Uint8Array#toBase64 takes well
 // under a millisecond; where it is missing, chunks of a multiple of 3 bytes (which join without
 // padding in between) go through native btoa, which is close to the budget on its own.
 const BASE64_CHUNK = 3 * 8192;

@@ -73,7 +73,7 @@ RAM_SIZES: Dict[int, int] = {
     0x05: 64 * 1024,
 }
 
-# Catalog limits, looser than the 2 MiB upload limit in rules.py.
+# Catalog limits, looser than the 4 MiB upload limit in rules.py.
 MIN_ROM_BYTES = 32 * 1024
 MAX_ROM_BYTES = 8 * 1024 * 1024
 ACCEPTED_EXTENSION = ".gbc"

@@ -1,6 +1,6 @@
 """The upload rules: what POST /api/submissions accepts, and the pending record it stores.
 
-Stricter than the catalog rules in validate.py (ROMs up to 2 MiB, covers up to 200 KB) and
+Stricter than the catalog rules in validate.py (ROMs up to 4 MiB, covers up to 200 KB) and
 covering the upload form's `meta` fields. Used by the local API (localapi.py) and again by
 review.py when approving, so both apply exactly the same rules. The production copy of these
 rules is validateMeta / validateRomBytes / validateCoverBytes in site/_worker.js.
@@ -229,7 +229,7 @@ def check_rom(data: bytes) -> gbrom.RomInfo:
     if not (n & (n - 1) == 0 and SUBMISSION_ROM_MIN <= n <= SUBMISSION_ROM_MAX):
         raise SubmissionError(
             "invalid_rom",
-            f"The ROM is {n} bytes; it must be a power of two from 32 KiB to 2 MiB.", "rom")
+            f"The ROM is {n} bytes; it must be a power of two from 32 KiB to 4 MiB.", "rom")
     info = gbrom.parse_rom(data)
     by_code = {i.code: i.message for i in info.errors}
     for code, label in (

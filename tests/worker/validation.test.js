@@ -8,8 +8,8 @@ export default function register({
     eq(r, { ok: true, sizeBytes: 32768, cgb: 'only', headerTitle: 'METEOR' });
   });
 
-  test('validateRomBytes accepts CGB-enhanced and every size 32 KiB..2 MiB', () => {
-    for (let size = 32768; size <= 2097152; size *= 2) {
+  test('validateRomBytes accepts CGB-enhanced and every size 32 KiB..4 MiB', () => {
+    for (let size = 32768; size <= 4194304; size *= 2) {
       const r = W.validateRomBytes(makeRom({ size, cgb: 0x80 }));
       assert(r.ok, `size ${size}: ${r.message}`);
       eq(r.cgb, 'enhanced');
@@ -19,7 +19,7 @@ export default function register({
   test('validateRomBytes rejects non-power-of-two, too small and too big sizes', () => {
     eq(W.validateRomBytes(new Uint8Array(40000)).rule, 'size');
     eq(W.validateRomBytes(makeRom({ size: 16384, sizeCode: 0 })).rule, 'size');
-    eq(W.validateRomBytes(new Uint8Array(4194304)).rule, 'size');
+    eq(W.validateRomBytes(new Uint8Array(8388608)).rule, 'size');
     eq(W.validateRomBytes(new Uint8Array(0)).rule, 'size');
   });
 
