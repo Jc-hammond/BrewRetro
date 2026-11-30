@@ -1,5 +1,7 @@
 # Brew Retro
 
+[![CI](https://github.com/Jc-hammond/BrewRetro/actions/workflows/ci.yml/badge.svg)](https://github.com/Jc-hammond/BrewRetro/actions/workflows/ci.yml)
+
 A community library of original Game Boy Color homebrew for the ModRetro Chromatic, at
 https://playbrewretro.com. Visitors browse the games, play them in the browser, download the ROM,
 or copy a Codex prompt that installs a game on their Chromatic. Anyone can submit a game on
@@ -219,3 +221,8 @@ the contact address on `about.html`.
 
 Brew Retro is a fan project. It is not affiliated with or endorsed by ModRetro, OpenAI or
 Nintendo.
+
+## License
+
+The code is source-available for reference only; all rights reserved. See [LICENSE](LICENSE).
+The homebrew games in the catalog belong to their creators and keep their own licenses.

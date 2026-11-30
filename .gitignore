@@ -19,3 +19,14 @@ _incoming/
 # Python and macOS clutter
 __pycache__/
 .DS_Store
+
+# AI agent / working notes (kept locally, not tracked)
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+.claude/
+.scratch/
+output/
+HANDOFF.md
+PORTING_NOTES.md
+MIGRATION*.md
