@@ -51,8 +51,11 @@ export async function selfTest() {
   expect(codes(badSum).join() === 'bad_header_checksum', 'corrupted checksum');
   const dmg = sample.slice(); dmg[0x143] = 0x00; fixSum(dmg);
   expect(codes(dmg).join() === 'not_color', 'non-color ROM');
-  const big = new Uint8Array(4 * 1024 * 1024); big.set(sample);
-  expect(codes(big).includes('too_large'), 'oversize 4 MB');
+  const big = new Uint8Array(4 * 1024 * 1024 + 1); big.set(sample);
+  big[0x148] = 7; // 32 KiB << 7 = 4 MiB
+  fixSum(big);
+  expect(checkRom(big.subarray(0, -1)).ok, '4 MiB at the upload limit');
+  expect(codes(big).includes('too_large'), 'one byte over 4 MiB');
   const padded = new Uint8Array(65536); padded.set(sample);
   expect(codes(padded).join() === 'size_mismatch', 'padded to 64 KB');
   expect(!checkCoverPng(new Uint8Array(10)).ok, 'cover: not png');

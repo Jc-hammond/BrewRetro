@@ -1,6 +1,7 @@
 """Shared fixtures: synthetic ROMs, PNGs and throwaway site folders. Nothing here touches site/."""
 
 import contextlib
+import functools
 import hashlib
 import io
 import json
@@ -34,7 +35,10 @@ def make_rom(
     fix_global: bool = True,
 ) -> bytes:
     """A synthetic ROM with a correct header (unless told otherwise). `seed` varies the body."""
-    data = bytearray((i * 31 + seed * 97) & 0xFF for i in range(size))
+    # The low byte repeats every 256 bytes, even for multi-megabyte fixtures.
+    block = bytearray((i * 31 + seed * 97) & 0xFF for i in range(256))
+    data = block * (size // 256)
+    data.extend(block[:size % 256])
     if size >= gbrom.HEADER_END:
         data[0x100:0x104] = b"\x00\xC3\x50\x01"
         data[0x104:0x134] = gbrom.NINTENDO_LOGO if logo else bytes(48)
@@ -56,6 +60,7 @@ def make_rom(
     return bytes(data)
 
 
+@functools.lru_cache(maxsize=16)
 def make_png(width: int = 160, height: int = 144, colour: Tuple[int, int, int] = (40, 90, 160)) -> bytes:
     return encode_png(width, height, [[colour] * width for _ in range(height)])
 

@@ -15,6 +15,13 @@ from rules import is_valid_id
 TOKEN = "test-admin-token-0123456789"
 
 
+def start_server(case, server):
+    # shutdown() waits for serve_forever's next poll. Keep that wait short per test.
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.005}, daemon=True).start()
+    case.addCleanup(server.server_close)
+    case.addCleanup(server.shutdown)
+
+
 class QuietHandler(serve.PreviewHandler):
     def log_message(self, *args: Any) -> None:
         pass
@@ -73,10 +80,8 @@ class ApiServerCase(TempDirTestCase):
         write_site(self.site, [(make_entry("old-game", self.live_rom), self.live_rom, make_png())])
         self.server, self.api = serve.make_server(self.site, 0, self.pending, self.token, QuietHandler,
                                                   stats_db=self.stats_db, admin_host=self.admin_host)
-        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
         self.addCleanup(self.api.close)
-        self.addCleanup(self.server.server_close)
-        self.addCleanup(self.server.shutdown)
+        start_server(self, self.server)
         self.port = self.server.server_address[1]
         self.base = f"http://127.0.0.1:{self.port}"
 

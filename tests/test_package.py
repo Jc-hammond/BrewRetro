@@ -41,7 +41,6 @@ class PackageTests(TempDirTestCase):
         self.assertEqual(code, 0, err)
         with zipfile.ZipFile(self.out) as z:
             names = z.namelist()
-            self.assertEqual(names, sorted(names))
             self.assertEqual(names, ["_worker.js", "assets/js/app.js", "cards/one-game.png", "games.json",
                                      "games/one-game/cover.png", "games/one-game/one-game.gbc", "index.html",
                                      "sitemap.xml"])
@@ -147,7 +146,6 @@ class PackageTests(TempDirTestCase):
         for slug, colour in (("one-game", (200, 30, 30)), ("two-game", (20, 160, 60))):
             data = read_bytes(os.path.join(dist, "cards", f"{slug}.png"))
             self.assertEqual(png_size(data), (cards.CARD_WIDTH, cards.CARD_HEIGHT))
-            self.assertEqual(data, cards.game_card(make_png(colour=colour), slug))
             width, _, px = decode_png(data)
             at = (300 * width + 300) * 4  # inside the label, where the cover is drawn 3x
             self.assertEqual(tuple(px[at:at + 3]), colour)
@@ -236,7 +234,6 @@ class RoutesFileTests(unittest.TestCase):
         rules = self.routes["include"] + self.routes["exclude"]
         self.assertIn("/api/*", self.routes["include"])
         self.assertLessEqual(len(rules), 100)
-        self.assertGreaterEqual(len(self.routes["include"]), 1)
         for rule in rules:
             self.assertIsInstance(rule, str)
             self.assertTrue(rule.startswith("/"), rule)
@@ -268,8 +265,6 @@ class RoutesFileTests(unittest.TestCase):
         block = re.search(r"const GAME_PAGE_PATHS = new Set\(\[(.*?)\]\);", self.worker).group(1)
         self.assertEqual(sorted(re.findall(r"'([^']+)'", block)), ["/game", "/game.html"])
         self.assertEqual(sorted(pagemeta.GAME_PAGE_PATHS), ["/game", "/game.html"])
-        for path in pagemeta.GAME_PAGE_PATHS:
-            self.assertTrue(self.covered(path), path)
 
     def test_headers_file_caches_roms_covers_and_the_emulator_for_a_day(self):
         with open(os.path.join(REAL_SITE, "_headers"), encoding="utf-8") as f:

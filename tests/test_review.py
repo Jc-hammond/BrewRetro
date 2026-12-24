@@ -5,11 +5,10 @@ import hashlib
 import http.server
 import json
 import os
-import threading
 import unittest
 from unittest import mock
 
-from apihelpers import TOKEN, ApiServerCase, good_meta
+from apihelpers import TOKEN, ApiServerCase, good_meta, start_server
 from helpers import make_png, make_rom, read_bytes, run_cli
 
 import review
@@ -466,9 +465,7 @@ class ReviewTests(ApiServerCase):
                 pass
 
         srv = http.server.HTTPServer(("127.0.0.1", 0), Redirect)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        self.addCleanup(srv.server_close)
-        self.addCleanup(srv.shutdown)
+        start_server(self, srv)
         code, _, err = self.review("--url", f"http://127.0.0.1:{srv.server_address[1]}", "list")
         self.assertEqual(code, 1)
         self.assertIn("redirected", err)
