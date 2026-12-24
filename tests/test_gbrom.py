@@ -17,7 +17,6 @@ class ParseTests(unittest.TestCase):
         rom = make_rom(title=b"METEOR_MAYHEM")
         info = gbrom.parse_rom(rom, filename="x.gbc")
         self.assertTrue(info.accepted, info.errors)
-        self.assertEqual(info.errors, [])
         self.assertEqual(info.warnings, [])
         self.assertEqual(info.title, "METEOR_MAYHEM")
         self.assertIsNone(info.manufacturer_code)

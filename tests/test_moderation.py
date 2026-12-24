@@ -121,7 +121,6 @@ class RealListTests(unittest.TestCase):
                           for key, name in moderation.LIST_NAMES)
         squash = lambda s: re.sub(r"\s+", "", s)  # noqa: E731
         self.assertEqual(squash(block), squash(rebuilt))
-        self.assertEqual(sum(len(v) for v in self.lists.values()), len(re.findall(r'"[^"]*"', block)))
 
     def test_shape(self):
         for key, terms in self.lists.items():

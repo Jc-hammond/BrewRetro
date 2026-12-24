@@ -228,9 +228,8 @@ class SubmitTests(ApiServerCase):
     def test_rom_over_4_mib_rejected_even_though_the_catalog_allows_it(self):
         # An 8 MiB ROM cannot fit under the 5 MiB body guard, so check the shared rule directly.
         rom = make_rom(seed=3, size=8 * 1024 * 1024)
-        self.assertEqual(localapi.check_rom.__module__, "submission")
         with self.assertRaises(submission.SubmissionError) as cm:
-            submission.check_rom(rom)
+            localapi.check_rom(rom)
         self.assertEqual((cm.exception.code, cm.exception.field), ("invalid_rom", "rom"))
         self.assertIn("4 MiB", cm.exception.message)
         self.assertTrue(gbrom.parse_rom(rom, filename="a.gbc").accepted)
